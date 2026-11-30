@@ -238,14 +238,15 @@ describe('anonymousUpload — what may be uploaded', () => {
 })
 
 describe('anonymousUpload — which site a file is attached to', () => {
-    it('attaches the upload to a site that exists', async () => {
+    it('attaches the upload to the id of the site its slug names', async () => {
         const { req, created } = makeReq({
             file: realFile(PDF_BYTES, PDF_MIME),
             site: 'thatofadagirl',
             headers: TRUSTED,
         })
         assert.equal((await run(req)).status, 200)
-        assert.equal((created[0].data as Record<string, unknown>).site, 'thatofadagirl')
+        // `media.site` is a relationship: it takes the site's id (7 here), not the slug the caller sent.
+        assert.equal((created[0].data as Record<string, unknown>).site, 7)
     })
 
     it('rejects a site slug that does not exist', async () => {
