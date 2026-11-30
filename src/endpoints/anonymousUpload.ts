@@ -149,19 +149,21 @@ export const anonymousUploadEndpoint: Endpoint = {
 
         // Validate that the provided site slug actually exists before using
         // overrideAccess:true — an unvalidated site would let any caller
-        // attach media to an arbitrary tenant.
-        let site: string | null = null
+        // attach media to an arbitrary tenant. The media.site relationship
+        // takes the site's id, so the slug is resolved to it here.
+        let site: string | number | null = null
         if (siteRaw) {
             const siteCheck = await payload.find({
                 collection: 'sites' as unknown as CollectionSlug,
                 where: { slug: { equals: siteRaw } },
                 limit: 1,
+                depth: 0,
                 overrideAccess: true,
             })
             if (siteCheck.totalDocs === 0) {
                 return Response.json({ error: 'Invalid site' }, { status: 400 })
             }
-            site = siteRaw
+            site = (siteCheck.docs[0] as { id: string | number }).id
         }
 
         if (file.size > MAX_FILE_SIZE) {
