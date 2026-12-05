@@ -1,5 +1,6 @@
 import type { Endpoint, CollectionSlug } from 'payload'
-import type { ERPNextWebhookPayload } from '../types'
+import type { ERPNextHostBindings, ERPNextWebhookPayload } from '../types'
+import { convertedLeadContact, convertedLeadName, raiseLeadConverted } from '../sync/leadConversion'
 import { verifyERPNextWebhookSignature } from '../utils/webhookSignature'
 import { findRulesForDoctype, upsertErpRecord, deleteErpRecord, resolveSiteId } from '../sync/runSyncRule'
 import { getCredentials } from './erpnextProxy'
@@ -12,12 +13,17 @@ import { validateErpUrl } from '../utils/ssrfGuard'
  * (Setup → Webhook) on the DocType you want to sync, pointing here on save/trash.
  *
  * ERPNext sends:
- *   - X-ERPNext-Signature: HMAC-SHA256 of the request body (secret from erpnext-config)
+ *   - X-Frappe-Webhook-Signature: HMAC-SHA256 of the request body, base64 (ERPNext's own webhook security, with the
+ *     secret from erpnext-config), or X-ERPNext-Signature: the same, hex
  *   - Body: { event, doctype, data: { ...fields } }
  *
  * What gets synced is NOT hardcoded — it is entirely driven by the owner-declared
  * `erpnext-sync-rules` for this site. If no active rule matches the incoming DocType,
  * the webhook is rejected as unsupported.
+ *
+ * One delivery is understood without a rule: a converted Lead (a Customer made from a
+ * Lead, or a Lead set to Converted; see sync/leadConversion.ts) is raised as the host's
+ * `erpnext.lead.converted` event, which the platform reports to Google Analytics.
  */
 
 /** The most an inbound delivery may weigh. */
@@ -47,7 +53,9 @@ function isDeleteEvent(event: string): boolean {
     return /trash|delete|cancel/i.test(event)
 }
 
-export const syncFromERPNextEndpoint: Endpoint = {
+/** The endpoint, raising the host's events with `host` (a converted Lead); without it nothing is raised. */
+export function createSyncFromERPNextEndpoint(host?: Pick<ERPNextHostBindings, 'emitSystemEvent' | 'systemEvents'>): Endpoint {
+    return {
     path: '/erpnext-sync',
     method: 'post',
     handler: async (req) => {
@@ -64,7 +72,9 @@ export const syncFromERPNextEndpoint: Endpoint = {
             const rawBody = typeof req.body === 'string' ? req.body : await readBounded(req.body as ReadableStream | null, MAX_DELIVERY_BYTES)
             if (rawBody === null) return Response.json({ error: 'Request body too large' }, { status: 413 })
 
-            const signature = req.headers.get('x-erpnext-signature') || ''
+            // ERPNext's own webhook security signs in base64 (X-Frappe-Webhook-Signature); the hex header is the older form. Both are the same HMAC.
+            const frappe = req.headers.get('x-frappe-webhook-signature')
+            const signature = req.headers.get('x-erpnext-signature') || (frappe ? Buffer.from(frappe, 'base64').toString('hex') : '')
 
             // ── 2. Identify the site from ?site=<slug> ─────────────────
             const url = new URL(req.url || '', 'http://localhost')
@@ -128,12 +138,14 @@ export const syncFromERPNextEndpoint: Endpoint = {
 
             // ── 6. Route via owner-declared sync rules ─────────────────
             const rules = await findRulesForDoctype(req.payload, siteId, doctype)
-            if (rules.length === 0) {
+            const deleting = isDeleteEvent(event)
+            // A converted Lead needs no rule: it is raised as the host's event (step 8).
+            const convertedLead = deleting || !host?.emitSystemEvent ? null : convertedLeadName(doctype, data as Record<string, unknown>)
+            if (rules.length === 0 && !convertedLead) {
                 log('warn', `No active sync rule for doctype "${doctype}"`, { siteSlug })
                 return Response.json({ error: `No sync rule for doctype: ${doctype}` }, { status: 400 })
             }
 
-            const deleting = isDeleteEvent(event)
             // Only needed for status-mapped customer group promotion (upsertErpRecord no-ops
             // on it when a rule doesn't set customerGroupField) — resolved once per request
             // rather than per rule, it's just a DB lookup, not an ERPNext API call.
@@ -155,10 +167,22 @@ export const syncFromERPNextEndpoint: Endpoint = {
                 results.push({ targetCollection: rule.targetCollection, ...result })
             }
 
+            // ── 8. A converted Lead, raised for the platform ───────────
+            if (convertedLead) {
+                const contact = await convertedLeadContact(doctype, data as Record<string, unknown>, convertedLead, creds)
+                const raised = await raiseLeadConverted(req, host?.emitSystemEvent, host?.systemEvents?.ERPNEXT_LEAD_CONVERTED, siteSlug, contact)
+                log('info', raised ? 'Lead converted' : 'Lead converted, but there is nothing to find the person by', { lead: convertedLead, siteSlug })
+                return Response.json({ doctype, event, results, leadConverted: raised })
+            }
+
             return Response.json({ doctype, event, results })
         } catch (err) {
             req.payload.logger.error(`[ERPNext-Sync] Unexpected error: ${err}`)
             return Response.json({ error: 'Internal server error' }, { status: 500 })
         }
     },
+    }
 }
+
+/** The endpoint without a host: syncs by the rules and raises nothing. */
+export const syncFromERPNextEndpoint: Endpoint = createSyncFromERPNextEndpoint()

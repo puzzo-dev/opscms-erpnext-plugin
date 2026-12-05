@@ -16,7 +16,7 @@ import { fetchCustomerGroupsEndpoint } from './endpoints/fetchCustomerGroups'
 import { createFetchCmsCollectionsEndpoint } from './endpoints/fetchCmsCollections'
 import { fetchCmsCollectionFieldsEndpoint } from './endpoints/fetchCmsCollectionFields'
 import { retryDeadLettersEndpoint } from './endpoints/retryDeadLetters'
-import { syncFromERPNextEndpoint } from './endpoints/syncFromERPNext'
+import { createSyncFromERPNextEndpoint } from './endpoints/syncFromERPNext'
 import { erpnextOAuthAutoConnectEndpoint } from './endpoints/erpnextOAuth'
 import { erpGetHandler, erpPostHandler, erpPatchHandler, erpDeleteHandler } from './actions/erpActions'
 import { createConnectionMonitorHook } from './hooks/connectionMonitor'
@@ -103,7 +103,7 @@ export function erpnextPlugin(options: ERPNextPluginOptions = {}): Plugin {
             fetchCmsCollectionFieldsEndpoint,
             retryDeadLettersEndpoint,
             // Inbound ERPNext/Frappe webhooks — the plugin owns all ERP ingress.
-            syncFromERPNextEndpoint,
+            createSyncFromERPNextEndpoint(options.host),
             // ERPNext OAuth2 "Connect via login" flow — alternative to manual API Key/Secret entry.
             erpnextOAuthAutoConnectEndpoint,
         ]
