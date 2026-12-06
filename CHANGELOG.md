@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.8.1
+
+The README describes the plugin as it is now: what it adds, how a site sets it up, and how a new version reaches production. No code change.
+
 ## 2.8.0
 
 The inbound sync (`/api/erpnext-sync`) tells the platform when a Lead is converted, and needs no sync rule for it. ERPNext 15 marks a Lead Converted with a direct database write when a Customer is made from it, so no webhook on the Lead is called. The Customer it makes names the Lead (`lead_name`), so the signal is a webhook on **Customer, After Insert**. A Lead that someone sets to Converted by hand is also heard, from a webhook on the Lead. The plugin reads the Lead from ERPNext and raises the host's `erpnext.lead.converted` event with the Lead's email addresses and phone numbers (`email_id`, `mobile_no`, `phone`, `whatsapp_no`). Nothing is written to ERPNext. Without host bindings, nothing is raised. Rule-driven sync is as before. The endpoint also takes ERPNext's own webhook signature (`X-Frappe-Webhook-Signature`, base64, sent when the webhook's Enable Security is on), as well as `X-ERPNext-Signature` (hex). Before this version, a webhook with ERPNext's own security was refused. The endpoint is also exported as `createSyncFromERPNextEndpoint(host)`, and `syncFromERPNextEndpoint` is kept.
