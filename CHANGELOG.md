@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.8.2
+
+### Fixed
+
+- **A request made as an OAuth token was ending got `401` from ERPNext.** ERPNext ends a token at an exact moment. The plugin used the token up to that moment, and counted the moment from when ERPNext's answer arrived instead of from when the token was asked for. A token is now renewed in its last five minutes, and its end is counted from the request.
+- A renewal that fails now writes what ERPNext answered to the log. While the token still has time left it stays in use, the connection is not marked disconnected, and the next request tries again.
+- A connection that one failed renewal marked disconnected reads connected again after the next renewal that works.
+
 ## 2.8.1
 
 The README describes the plugin as it is now: what it adds, how a site sets it up, and how a new version reaches production. No code change.

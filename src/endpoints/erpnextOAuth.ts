@@ -326,8 +326,9 @@ export const erpnextOAuthAutoConnectEndpoint: Endpoint = {
 
         // ── 4. Exchange the code for tokens ────────────────────────────────
         try {
+            const requestedAt = Date.now()
             const tokenBody = await exchangeCodeForToken(erpnextUrl, code, redirectUri, clientId, clientSecret)
-            const expiresAt = new Date(Date.now() + (tokenBody.expires_in ?? 3600) * 1000).toISOString()
+            const expiresAt = tokenExpiry(requestedAt, tokenBody.expires_in)
 
             await req.payload.update({
                 collection: 'erpnext-config' as unknown as CollectionSlug,
@@ -356,9 +357,25 @@ export const erpnextOAuthAutoConnectEndpoint: Endpoint = {
 }
 
 /**
- * Refresh an expired OAuth access token using the stored refresh token.
- * Called internally by getCredentials() in erpnextProxy.ts when
- * oauthExpiresAt has passed — callers never need to invoke this directly.
+ * When a token ends. ERPNext counts `expires_in` from the moment it makes the token, which is after the request left here and before the
+ * answer came back, so it is counted from `requestedAt`: counting from the answer would believe in the token for longer than ERPNext does.
+ */
+function tokenExpiry(requestedAt: number, expiresInSeconds: number | undefined): string {
+    return new Date(requestedAt + (expiresInSeconds ?? 3600) * 1000).toISOString()
+}
+
+/** What ERPNext said when it refused a renewal, short enough for a log line and without the secrets that were sent. */
+async function refusalReason(res: Response, secrets: string[]): Promise<string> {
+    let text = (await res.text()).replace(/\s+/g, ' ').trim()
+    for (const secret of secrets) text = text.split(secret).join('[hidden]')
+    return `HTTP ${res.status} ${text.slice(0, 300)}`.trim()
+}
+
+/**
+ * Renew an OAuth access token using the stored refresh token.
+ * Called internally by getCredentials() in erpnextProxy.ts shortly before
+ * oauthExpiresAt — callers never need to invoke this directly. Returns null
+ * when it could not be renewed, and says why in the log.
  */
 export async function refreshOAuthToken(
     payload: Parameters<Endpoint['handler']>[0]['payload'],
@@ -369,6 +386,7 @@ export async function refreshOAuthToken(
     refreshToken: string,
 ): Promise<{ accessToken: string; expiresAt: string } | null> {
     try {
+        const requestedAt = Date.now()
         const res = await erpFetch(`${erpnextUrl.replace(/\/+$/, '')}/api/method/frappe.integrations.oauth2.get_token`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -380,12 +398,18 @@ export async function refreshOAuthToken(
             }).toString(),
             signal: AbortSignal.timeout(15000),
         })
-        if (!res.ok) return null
+        if (!res.ok) {
+            payload.logger.error(`[ERPNextOAuth] ERPNext refused to renew the token of config ${configId}: ${await refusalReason(res, [clientSecret, refreshToken])}`)
+            return null
+        }
 
         const body = await res.json() as { access_token?: string; refresh_token?: string; expires_in?: number }
-        if (!body.access_token) return null
+        if (!body.access_token) {
+            payload.logger.error(`[ERPNextOAuth] ERPNext answered the renewal for config ${configId} without an access token`)
+            return null
+        }
 
-        const expiresAt = new Date(Date.now() + (body.expires_in ?? 3600) * 1000).toISOString()
+        const expiresAt = tokenExpiry(requestedAt, body.expires_in)
 
         await payload.update({
             collection: 'erpnext-config' as unknown as CollectionSlug,
@@ -395,6 +419,8 @@ export async function refreshOAuthToken(
                 // Frappe may or may not rotate the refresh token — keep the existing one if it doesn't return a new one.
                 ...(body.refresh_token ? { oauthRefreshToken: body.refresh_token } : {}),
                 oauthExpiresAt: expiresAt,
+                // An earlier renewal that failed marked the connection disconnected; this one proves it works.
+                connectionStatus: 'connected',
             } as any,
             overrideAccess: true,
             context: { skipAutoFetch: true },
@@ -402,7 +428,7 @@ export async function refreshOAuthToken(
 
         return { accessToken: body.access_token, expiresAt }
     } catch (err) {
-        payload.logger.warn(`[ERPNextOAuth] Token refresh failed for config ${configId}: ${err}`)
+        payload.logger.error(`[ERPNextOAuth] Token refresh failed for config ${configId}: ${err}`)
         return null
     }
 }

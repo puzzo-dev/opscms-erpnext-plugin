@@ -65,6 +65,13 @@ const COMPANY_AWARE_DOCTYPES = new Set([
  */
 const inFlightRefreshes = new Map<string, Promise<{ accessToken: string; expiresAt: string } | null>>()
 
+/**
+ * How long before its end an OAuth token is renewed. ERPNext ends a token at an exact moment, a request sent just before that moment can
+ * arrive after it, and the two servers' clocks need not agree. Renewing does not end the token in use: ERPNext keeps both until each one's
+ * own end.
+ */
+const RENEW_BEFORE_MS = 5 * 60_000
+
 /** Best-effort — a failure here must never block the caller from getting its (null) credentials result. */
 async function markDisconnected(
     payload: Parameters<Endpoint['handler']>[0]['payload'],
@@ -162,9 +169,10 @@ export async function getCredentials(
 
     /**
      * Build OAuth credentials from a config document (authMethod: 'oauth', set by the
-     * ERPNext OAuth2 Connect flow — see endpoints/erpnextOAuth.ts). Transparently
-     * refreshes the access token via the stored refresh token if it has expired,
-     * so callers never need to know the token was stale.
+     * ERPNext OAuth2 Connect flow — see endpoints/erpnextOAuth.ts). Renews the
+     * access token with the stored refresh token before it ends, so callers
+     * never need to know it was about to. A renewal that fails while the token
+     * still has time left keeps that token and is tried again by the next call.
      */
     const buildOAuthCreds = async (
         cfg: Record<string, unknown>,
@@ -183,8 +191,9 @@ export async function getCredentials(
         }
         let accessToken = rawToken.startsWith('enc:') ? decryptCredential(rawToken) : rawToken
 
-        const isExpired = expiresAt ? new Date(expiresAt).getTime() <= Date.now() : false
-        if (isExpired) {
+        const endsAt = expiresAt ? new Date(expiresAt).getTime() : Number.POSITIVE_INFINITY
+        const hasEnded = () => endsAt <= Date.now()
+        if (endsAt - Date.now() <= RENEW_BEFORE_MS) {
             const rawRefreshToken = cfg.oauthRefreshToken as string | undefined
             const rawClientId = cfg.oauthClientId as string | undefined
             const rawClientSecret = cfg.oauthClientSecret as string | undefined
@@ -192,22 +201,24 @@ export async function getCredentials(
             const refreshToken = rawRefreshToken?.startsWith('enc:') ? decryptCredential(rawRefreshToken) : rawRefreshToken
             const configKey = String(cfg.id)
 
-            if (!refreshToken || !rawClientId || !clientSecret) {
-                payload.logger.warn(`[ERPNext-Proxy] OAuth token expired for config ${cfg.id} and no refresh token/client credentials available`)
-                await markDisconnected(payload, cfg.id as string | number)
-                return null
+            let refreshed: { accessToken: string; expiresAt: string } | null = null
+            if (refreshToken && rawClientId && clientSecret) {
+                // Serialize concurrent refresh attempts for the same config —
+                // see inFlightRefreshes' comment above.
+                let refreshPromise = inFlightRefreshes.get(configKey)
+                if (!refreshPromise) {
+                    refreshPromise = refreshOAuthToken(payload, cfg.id as string | number, url, rawClientId, clientSecret, refreshToken)
+                        .finally(() => inFlightRefreshes.delete(configKey))
+                    inFlightRefreshes.set(configKey, refreshPromise)
+                }
+                refreshed = await refreshPromise
+            } else {
+                payload.logger.warn(`[ERPNext-Proxy] The OAuth token of config ${cfg.id} cannot be renewed: no refresh token or client credentials are stored. Connect the site to ERPNext again.`)
             }
 
-            // Serialize concurrent refresh attempts for the same config —
-            // see inFlightRefreshes' comment above.
-            let refreshPromise = inFlightRefreshes.get(configKey)
-            if (!refreshPromise) {
-                refreshPromise = refreshOAuthToken(payload, cfg.id as string | number, url, rawClientId, clientSecret, refreshToken)
-                    .finally(() => inFlightRefreshes.delete(configKey))
-                inFlightRefreshes.set(configKey, refreshPromise)
-            }
-            const refreshed = await refreshPromise
-            if (!refreshed) {
+            if (refreshed) {
+                accessToken = refreshed.accessToken
+            } else if (hasEnded()) {
                 // Previously nothing ever marked a dead OAuth connection as
                 // disconnected — autoFetchFromERPNext (the only other code
                 // that re-tests connectionStatus) explicitly skips re-testing
@@ -215,8 +226,9 @@ export async function getCredentials(
                 // indefinitely after the real token had died.
                 await markDisconnected(payload, cfg.id as string | number)
                 return null
+            } else {
+                payload.logger.warn(`[ERPNext-Proxy] The OAuth token of config ${cfg.id} was not renewed. It is used until it ends at ${expiresAt}, and the next request tries again.`)
             }
-            accessToken = refreshed.accessToken
         }
 
         if (!accessToken || isMasked(accessToken)) return null
