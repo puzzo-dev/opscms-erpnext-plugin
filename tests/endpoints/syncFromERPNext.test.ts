@@ -33,7 +33,7 @@ const customer = { event: 'after_insert', doctype: 'Customer', data: { name: 'Ad
 describe('a converted Lead at the inbound sync', () => {
     it('is raised for the site from a Customer made from a Lead, with no sync rule, signed as ERPNext signs', async () => {
         const raised: unknown[] = []
-        const endpoint = createSyncFromERPNextEndpoint({ emitSystemEvent: async (_p, name, data) => raised.push([name, data]), systemEvents: { ERPNEXT_LEAD_CONVERTED: 'erpnext.lead.converted' } })
+        const endpoint = createSyncFromERPNextEndpoint({ emitSystemEvent: async (_p, name, data) => raised.push([name, data]) })
         const res = await endpoint.handler(delivery(customer, 'frappe'))
         assert.equal(res.status, 200)
         assert.equal((await res.json()).leadConverted, true)

@@ -2,6 +2,10 @@
 
 ## 2.8.2
 
+### Changed
+
+- The plugin names its own events and declares them to the platform: connection failed, connection restored and Lead converted. A platform that reads the list offers them to workflows from the plugin itself. `host.systemEvents` is no longer read.
+
 ### Fixed
 
 - **A request made as an OAuth token was ending got `401` from ERPNext.** ERPNext ends a token at an exact moment. The plugin used the token up to that moment, and counted the moment from when ERPNext's answer arrived instead of from when the token was asked for. A token is now renewed in its last five minutes, and its end is counted from the request.

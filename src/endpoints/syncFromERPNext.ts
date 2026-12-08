@@ -54,7 +54,7 @@ function isDeleteEvent(event: string): boolean {
 }
 
 /** The endpoint, raising the host's events with `host` (a converted Lead); without it nothing is raised. */
-export function createSyncFromERPNextEndpoint(host?: Pick<ERPNextHostBindings, 'emitSystemEvent' | 'systemEvents'>): Endpoint {
+export function createSyncFromERPNextEndpoint(host?: Pick<ERPNextHostBindings, 'emitSystemEvent'>): Endpoint {
     return {
     path: '/erpnext-sync',
     method: 'post',
@@ -170,7 +170,7 @@ export function createSyncFromERPNextEndpoint(host?: Pick<ERPNextHostBindings, '
             // ── 8. A converted Lead, raised for the platform ───────────
             if (convertedLead) {
                 const contact = await convertedLeadContact(doctype, data as Record<string, unknown>, convertedLead, creds)
-                const raised = await raiseLeadConverted(req, host?.emitSystemEvent, host?.systemEvents?.ERPNEXT_LEAD_CONVERTED, siteSlug, contact)
+                const raised = await raiseLeadConverted(req, host?.emitSystemEvent, siteSlug, contact)
                 log('info', raised ? 'Lead converted' : 'Lead converted, but there is nothing to find the person by', { lead: convertedLead, siteSlug })
                 return Response.json({ doctype, event, results, leadConverted: raised })
             }

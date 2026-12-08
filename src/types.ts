@@ -148,7 +148,7 @@ export type EmitSystemEventFn = (
 export interface ERPNextHostBindings {
     /** CMS system-event emitter — enables ERPNext connection monitoring. */
     emitSystemEvent?: EmitSystemEventFn
-    /** System-event name constants from the CMS (must include the ERPNEXT_CONNECTION_* keys). */
+    /** No longer read: the plugin names its own events (events.ts). Accepted so that a platform that still passes it builds. */
     systemEvents?: Record<string, string>
     /** CMS internal-auth guard — enables the customer→ERPNext link endpoint. */
     isInternalAuth?: (req: any) => boolean

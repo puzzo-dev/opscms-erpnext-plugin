@@ -1,18 +1,14 @@
 import type { CollectionAfterChangeHook } from 'payload'
 import type { EmitSystemEventFn } from '../types'
+import { EVENTS } from '../events'
 
 /**
  * Monitors ERPNext connection status changes and emits system events.
  *
- * Built as a factory: the host injects its `emitSystemEvent` + the system-event
- * name constants (from the CMS automation engine) so the plugin never imports back
- * into payload-cms. The plugin appends the returned hook to the erpnext-config
- * collection's afterChange. Without the plugin, no ERP connection monitoring exists.
+ * Built as a factory: the host injects its `emitSystemEvent`, so the plugin never imports back into payload-cms. The plugin appends the returned
+ * hook to the erpnext-config collection's afterChange. Without the plugin, no ERP connection monitoring exists.
  */
-export function createConnectionMonitorHook(
-  emitSystemEvent: EmitSystemEventFn,
-  events: { ERPNEXT_CONNECTION_FAILED: string; ERPNEXT_CONNECTION_RESTORED: string },
-): CollectionAfterChangeHook {
+export function createConnectionMonitorHook(emitSystemEvent: EmitSystemEventFn): CollectionAfterChangeHook {
   return async ({ doc, previousDoc, req }) => {
     const newStatus = (doc as any).connectionStatus as string | undefined
     const prevStatus = previousDoc ? (previousDoc as any).connectionStatus as string | undefined : undefined
@@ -25,7 +21,7 @@ export function createConnectionMonitorHook(
     if (newStatus === 'disconnected' && prevStatus !== 'disconnected') {
       emitSystemEvent(
         req.payload,
-        events.ERPNEXT_CONNECTION_FAILED,
+        EVENTS.CONNECTION_FAILED,
         { siteSlug, error: 'ERPNext connection status changed to disconnected', data: { erpnextUrl: (doc as any).erpnextUrl } },
         req,
       ).catch(() => { /* non-critical */ })
@@ -35,7 +31,7 @@ export function createConnectionMonitorHook(
     if (newStatus === 'connected' && prevStatus === 'disconnected') {
       emitSystemEvent(
         req.payload,
-        events.ERPNEXT_CONNECTION_RESTORED,
+        EVENTS.CONNECTION_RESTORED,
         { siteSlug, data: { erpnextUrl: (doc as any).erpnextUrl } },
         req,
       ).catch(() => { /* non-critical */ })

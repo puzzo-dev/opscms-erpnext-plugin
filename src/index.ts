@@ -1,4 +1,5 @@
 import type { Plugin } from 'payload'
+import { customWithEvents } from './events'
 import { ERPNextConfig } from './collections/ERPNextConfig'
 import { ERPNextDeadLetter } from './collections/ERPNextDeadLetter'
 import { ERPNextSyncRules } from './collections/ERPNextSyncRules'
@@ -43,7 +44,7 @@ export interface ERPNextPluginOptions {
      * code but the automation engine lives in the CMS, so the host passes in the
      * functions the plugin needs — keeping the plugin free of any back-import into
      * payload-cms and the workflow engine fully functional with ERP absent.
-     *  - `emitSystemEvent` + `systemEvents` → enables ERPNext connection monitoring
+     *  - `emitSystemEvent` → enables ERPNext connection monitoring
      *  - `isInternalAuth` → enables the customer→ERPNext link endpoint
      */
     host?: ERPNextHostBindings
@@ -117,17 +118,9 @@ export function erpnextPlugin(options: ERPNextPluginOptions = {}): Plugin {
             endpoints.push(createLinkErpnextCustomerEndpoint(options.host.isInternalAuth))
         }
 
-        // ERPNext connection monitoring — built from injected host primitives and
-        // appended to the erpnext-config collection's afterChange. Enabled only when
-        // the host provides emitSystemEvent + the ERPNEXT_CONNECTION_* event names.
+        // ERPNext connection monitoring: appended to the erpnext-config collection's afterChange when the host provides emitSystemEvent.
         const emit = options.host?.emitSystemEvent
-        const evts = options.host?.systemEvents
-        const connectionMonitorHook = (emit && evts?.ERPNEXT_CONNECTION_FAILED && evts?.ERPNEXT_CONNECTION_RESTORED)
-            ? createConnectionMonitorHook(emit, {
-                ERPNEXT_CONNECTION_FAILED: evts.ERPNEXT_CONNECTION_FAILED,
-                ERPNEXT_CONNECTION_RESTORED: evts.ERPNEXT_CONNECTION_RESTORED,
-            })
-            : null
+        const connectionMonitorHook = emit ? createConnectionMonitorHook(emit) : null
         const erpnextConfigCollection = connectionMonitorHook
             ? {
                 ...ERPNextConfig,
@@ -143,6 +136,7 @@ export function erpnextPlugin(options: ERPNextPluginOptions = {}): Plugin {
 
         const modifiedCollections = (config.collections || []).map((collection) => {
             if (collection.slug === 'workflows') {
+                // A platform that does not read declared events (`custom.workflowEvents`) keeps them as the options of a select field.
                 const systemEventField = collection.fields.find((f: any) => f.name === 'system_event_name') as any
                 if (systemEventField && systemEventField.type === 'select') {
                     systemEventField.options = [
@@ -234,6 +228,7 @@ export function erpnextPlugin(options: ERPNextPluginOptions = {}): Plugin {
 
         return {
             ...config,
+            custom: customWithEvents(config.custom),
             collections: [...modifiedCollections, erpnextConfigCollection, ERPNextSyncRules, ERPNextDeadLetter],
             endpoints,
         }

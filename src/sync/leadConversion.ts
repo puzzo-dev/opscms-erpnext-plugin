@@ -3,6 +3,7 @@ import type { PayloadRequest } from 'payload'
 import { authHeaders } from '../endpoints/erpnextProxy'
 import type { EmitSystemEventFn, ERPNextCredentials } from '../types'
 import { erpFetch } from '../utils/erpFetch'
+import { EVENTS } from '../events'
 
 /**
  * A Lead ERPNext converted, as the ERPNext webhooks tell it, raised as the platform's `erpnext.lead.converted` event with the person's email addresses and phone
@@ -13,8 +14,6 @@ import { erpFetch } from '../utils/erpFetch'
  * normally, so a Lead webhook (On Update, status Converted) is heard too. Either may come more than once; the platform reports a person once.
  */
 
-/** The platform's name for the event, when the host does not give it. */
-export const LEAD_CONVERTED_EVENT = 'erpnext.lead.converted'
 const LEAD_LOOKUP_TIMEOUT_MS = 8000
 
 export interface ConvertedLeadContact {
@@ -82,13 +81,12 @@ export async function convertedLeadContact(
 export async function raiseLeadConverted(
     req: PayloadRequest,
     emit: EmitSystemEventFn | undefined,
-    eventName: string | undefined,
     siteSlug: string,
     contact: ConvertedLeadContact,
 ): Promise<boolean> {
     if (!emit || (!contact.emails.length && !contact.phones.length)) return false
     try {
-        await emit(req.payload, eventName || LEAD_CONVERTED_EVENT, { siteSlug, data: { lead: contact } }, req)
+        await emit(req.payload, EVENTS.LEAD_CONVERTED, { siteSlug, data: { lead: contact } }, req)
         return true
     } catch (err) {
         req.payload.logger.warn(`[ERPNext-Sync] Lead ${contact.name} converted, but the event could not be raised: ${err instanceof Error ? err.message : String(err)}`)

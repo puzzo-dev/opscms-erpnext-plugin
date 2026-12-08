@@ -5,7 +5,8 @@ import { afterEach, describe, it } from 'node:test'
 
 import type { PayloadRequest } from 'payload'
 
-import { contactOf, convertedLeadContact, convertedLeadName, LEAD_CONVERTED_EVENT, raiseLeadConverted } from '../../src/sync/leadConversion'
+import { EVENTS } from '../../src/events'
+import { contactOf, convertedLeadContact, convertedLeadName, raiseLeadConverted } from '../../src/sync/leadConversion'
 
 /**
  * A converted Lead, heard from ERPNext, raised for the platform with the person's email addresses and phone numbers.
@@ -86,25 +87,21 @@ describe('raising the event', () => {
     const warnings: string[] = []
     const req = { payload: { logger: { warn: (message: string) => warnings.push(message) } } } as unknown as PayloadRequest
 
-    it('raises it for the site with the contact, under the host\'s name for it', async () => {
+    it('raises it for the site with the contact', async () => {
         const raised: unknown[] = []
         const emit = async (...args: unknown[]) => raised.push(args.slice(1, 3))
         const contact = { name: 'L1', emails: ['a@b.co'], phones: [] }
-        assert.equal(await raiseLeadConverted(req, emit, 'host.lead.converted', 'avril', contact), true)
-        assert.equal(await raiseLeadConverted(req, emit, undefined, 'avril', contact), true)
-        assert.deepEqual(raised, [
-            ['host.lead.converted', { siteSlug: 'avril', data: { lead: contact } }],
-            [LEAD_CONVERTED_EVENT, { siteSlug: 'avril', data: { lead: contact } }],
-        ])
+        assert.equal(await raiseLeadConverted(req, emit, 'avril', contact), true)
+        assert.deepEqual(raised, [[EVENTS.LEAD_CONVERTED, { siteSlug: 'avril', data: { lead: contact } }]])
     })
 
     it('raises nothing without an emitter or anything to find the person by, and survives an emitter that fails', async () => {
         const emit = async () => {
             throw new Error('queue down')
         }
-        assert.equal(await raiseLeadConverted(req, undefined, undefined, 'avril', { name: 'L1', emails: ['a@b.co'], phones: [] }), false)
-        assert.equal(await raiseLeadConverted(req, async () => undefined, undefined, 'avril', { name: 'L1', emails: [], phones: [] }), false)
-        assert.equal(await raiseLeadConverted(req, emit, undefined, 'avril', { name: 'L1', emails: ['a@b.co'], phones: [] }), false)
+        assert.equal(await raiseLeadConverted(req, undefined, 'avril', { name: 'L1', emails: ['a@b.co'], phones: [] }), false)
+        assert.equal(await raiseLeadConverted(req, async () => undefined, 'avril', { name: 'L1', emails: [], phones: [] }), false)
+        assert.equal(await raiseLeadConverted(req, emit, 'avril', { name: 'L1', emails: ['a@b.co'], phones: [] }), false)
         assert.match(warnings.at(-1) ?? '', /queue down/)
     })
 })
