@@ -16,6 +16,16 @@
         "default": "./dist/index.js"
       }
     },
+    "./capabilities": {
+      "import": {
+        "types": "./dist/capabilities.d.mts",
+        "default": "./dist/capabilities.mjs"
+      },
+      "require": {
+        "types": "./dist/capabilities.d.ts",
+        "default": "./dist/capabilities.js"
+      }
+    },
     "./components/ERPNextDocTypeSelect": {
       "import": {
         "types": "./dist/index.d.ts",
@@ -114,8 +124,8 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "tsup src/index.ts src/components/ERPNextDocTypeSelect/index.tsx src/components/ERPNextTargetFieldSelect/index.tsx src/components/CompanySelect/index.tsx src/components/CmsCollectionSelect/index.tsx src/components/CmsCollectionFieldSelect/index.tsx src/components/CmsLookupFieldSelect/index.tsx src/components/WorkflowSourceSelect/index.tsx src/components/ERPNextConnectPanel/index.tsx src/components/ERPNextCustomerGroupSelect/index.tsx --format cjs,esm --dts --clean --out-dir dist --external ioredis",
-    "dev": "tsup src/index.ts src/components/ERPNextDocTypeSelect/index.tsx src/components/ERPNextTargetFieldSelect/index.tsx src/components/CompanySelect/index.tsx src/components/CmsCollectionSelect/index.tsx src/components/CmsCollectionFieldSelect/index.tsx src/components/CmsLookupFieldSelect/index.tsx src/components/WorkflowSourceSelect/index.tsx src/components/ERPNextConnectPanel/index.tsx src/components/ERPNextCustomerGroupSelect/index.tsx --format cjs,esm --dts --watch --out-dir dist --external ioredis",
+    "build": "tsup src/index.ts src/capabilities.ts src/components/ERPNextDocTypeSelect/index.tsx src/components/ERPNextTargetFieldSelect/index.tsx src/components/CompanySelect/index.tsx src/components/CmsCollectionSelect/index.tsx src/components/CmsCollectionFieldSelect/index.tsx src/components/CmsLookupFieldSelect/index.tsx src/components/WorkflowSourceSelect/index.tsx src/components/ERPNextConnectPanel/index.tsx src/components/ERPNextCustomerGroupSelect/index.tsx --format cjs,esm --dts --clean --out-dir dist --external ioredis",
+    "dev": "tsup src/index.ts src/capabilities.ts src/components/ERPNextDocTypeSelect/index.tsx src/components/ERPNextTargetFieldSelect/index.tsx src/components/CompanySelect/index.tsx src/components/CmsCollectionSelect/index.tsx src/components/CmsCollectionFieldSelect/index.tsx src/components/CmsLookupFieldSelect/index.tsx src/components/WorkflowSourceSelect/index.tsx src/components/ERPNextConnectPanel/index.tsx src/components/ERPNextCustomerGroupSelect/index.tsx --format cjs,esm --dts --watch --out-dir dist --external ioredis",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test 'tests/**/*.test.ts'",
     "lint": "eslint src",
@@ -143,6 +153,7 @@
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "next": "16.4.6",
+    "opscms-sdk": "file:../opscms-sdk",
     "payload": "^3.0.0",
     "tsup": "^8.0.0",
     "tsx": "^4.0.0",
