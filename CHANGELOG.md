@@ -16,6 +16,8 @@
 
 **Webhooks and the check.** Four things the platform held moved into the plugin: creating the webhooks in ERPNext (a panel on the sync rule and on the connection, in place of the platform's panel and its `/api/erpnext-webhooks/*` endpoints), the receiver of one rule's webhook (`/api/erpnext-rule-sync`), the ten-minute check (the job `erpSyncCheck` and the list ERPNext Sync Checks), and the checks that keep a rule from writing where a rule may not write (when a rule is saved, and before each delivery). The rule check, the 120 deliveries a minute for one address and one site, and the 1 MB limit now belong to `/api/erpnext-sync`. The table `erp_sync_checks` is made by the plugin's migration, and the platform's old migration left it as it was.
 
+**Converted Leads.** The panel on the connection also makes the webhook that tells the site a Lead became a customer (Customer, After Insert, only a Customer made from a Lead). The platform's scripts that did this are gone. The plugin reports the conversion through `platform().conversions.leadConverted`, as well as raising the event `erpnext.lead.converted`. The platform no longer listens for the event.
+
 **Add a note.** The code that adds a note to an ERPNext document moved from the platform into the plugin. It works as before.
 
 **Changes of behavior.**

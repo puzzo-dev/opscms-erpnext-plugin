@@ -39,6 +39,8 @@ export type ErpWebhookStatus = {
     ok: boolean
     url: string
     error?: string
+    /** Where the webhook that tells the site a Lead became a customer stands in ERPNext. Absent when the site has no working connection. */
+    leadConversion?: ErpWebhookState
     doctypes: Array<{
         doctype: string
         /** The labels of the sync rules that need a webhook on this DocType. */

@@ -198,11 +198,11 @@ The plugin adds the step **Trigger ERP Action** (`trigger_erp`) to the workflow 
 
 ## Converted Leads
 
-OpsCMS reports a converted ERPNext Lead to the site's Google Analytics (`close_convert_lead`). This plugin hears the conversion and raises the event. It needs no sync rule.
+The platform reports a converted ERPNext Lead to the site's Google Analytics (`close_convert_lead`). This plugin hears the conversion, tells the platform (`conversions.leadConverted`) and raises the event `erpnext.lead.converted`. It needs no sync rule.
 
 ERPNext 15 marks a Lead Converted with a direct database write when a Customer is made from it. That write runs no hook, so a webhook on the Lead does not hear it. The Customer is saved normally and names the Lead (`lead_name`), so the signal is a Customer webhook.
 
-Add one webhook per site in ERPNext:
+The panel on the connection makes this webhook for you (the button **Set up the ERPNext webhooks**). It is one webhook per site in ERPNext:
 
 | Field | Value |
 |---|---|
@@ -213,7 +213,7 @@ Add one webhook per site in ERPNext:
 | Request Structure | JSON, with `name`, `lead_name`, `email_id`, `mobile_no` |
 | Enable Security | on, with the connection's webhook secret |
 
-OpsCMS has a script that makes this webhook for each site with an active connection: `payload-cms/src/scripts/ensure-erp-lead-conversion-webhooks.ts check|apply [site-slug ...]`.
+The panel finds a webhook made by hand (a Customer webhook with the site's address) and brings it up to date. It does not make a second one.
 
 When a delivery names a Lead, the plugin reads the Lead from ERPNext and raises `erpnext.lead.converted` through the platform, with the Lead's email addresses and phone numbers. A Lead set to Converted by hand is heard too, when a Lead webhook (On Update) also posts to the address. The host reports a person once, so a second delivery does no harm.
 
@@ -236,7 +236,7 @@ When a delivery names a Lead, the plugin reads the Lead from ERPNext and raises 
 
 A change in ERPNext reaches the site in two ways. The check is the one that cannot be missed. The webhooks are the quick one.
 
-**Webhooks.** The panel in the right-hand column of a sync rule and of the connection creates the webhooks in ERPNext. Each rule has its own: one for a save, one for a delete (none when the rule only updates), and for a submittable DocType one for a cancel and one for a change after submit. The rule's filters become the webhook's condition. A rule with a filter that ERPNext cannot apply gets no webhook, and the webhooks made for it earlier are switched off. The panel shows, from ERPNext itself, which webhooks exist. The plugin makes the secret that signs them, keeps it on the connection, and never shows it.
+**Webhooks.** The panel in the right-hand column of a sync rule and of the connection creates the webhooks in ERPNext. Each rule has its own: one for a save, one for a delete (none when the rule only updates), and for a submittable DocType one for a cancel and one for a change after submit. The rule's filters become the webhook's condition. A rule with a filter that ERPNext cannot apply gets no webhook, and the webhooks made for it earlier are switched off. The panel on the connection also makes the webhook for a converted Lead (see Converted Leads). The panel shows, from ERPNext itself, which webhooks exist. The plugin makes the secret that signs them, keeps it on the connection, and never shows it.
 
 Each webhook posts to `/api/erpnext-rule-sync?site=<slug>&rule=<id>`. The delivery is applied to that rule only. A rule that only updates (a shop's orders, the platform's customers) finds the record by the rule's key, moves its status through the rule's status mappings, and creates nothing. An older delivery never overwrites a newer one: the row is locked while the delivery is compared with the newest one applied.
 

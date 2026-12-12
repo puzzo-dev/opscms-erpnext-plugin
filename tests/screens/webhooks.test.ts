@@ -25,9 +25,10 @@ describe('the webhook panel', () => {
 
     it('draws the button, and says plainly when the site has no active rule', async () => {
         const payload = {
+            logger: { error: () => {}, warn: () => {}, info: () => {} },
             findByID: async ({ collection }: { collection: string }) => (collection === 'sites' ? { slug: 'avril' } : { id: 3, site: 7 }),
             find: async ({ collection }: { collection: string }) => {
-                if (collection === 'erpnext-sync-rules') return { docs: [] }
+                if (collection === 'erpnext-sync-rules' || collection === 'erpnext-config') return { docs: [], totalDocs: 0 }
                 throw new Error(`unexpected ${collection}`)
             },
         }

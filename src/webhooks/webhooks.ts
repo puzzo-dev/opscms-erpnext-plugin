@@ -348,7 +348,8 @@ export async function setupErpWebhooks(req: PayloadRequest, siteId: number | str
         return fail(error instanceof Error ? error.message : 'ERPNext could not be asked about its DocTypes.', url)
     }
     const plans = planWebhooks(wanted, submittable)
-    if (plans.length === 0 && refused.length === 0) return fail(onlyRule !== undefined ? 'That sync rule is not active, so there is nothing to set up for it.' : 'This site has no active sync rule, so there is nothing for ERPNext to tell the CMS about. Create the rules first.', url)
+    // A whole-site setup always has the lead-conversion webhook to make, so a site with no active rule is not an error; one rule's page with no active rule is.
+    if (plans.length === 0 && refused.length === 0 && onlyRule !== undefined) return fail('That sync rule is not active, so there is nothing to set up for it.', url)
 
     // The secret is made once per connection, under a lock: two setups at the same moment (two admins, a double click, two workers) would otherwise each
     // make a secret, the later write would win in the CMS, and the webhooks the earlier one installed in ERPNext would then fail their signature for good.
@@ -374,6 +375,8 @@ export async function setupErpWebhooks(req: PayloadRequest, siteId: number | str
         return fail(`Another setup for this site is in progress; try again in a moment (${error instanceof Error ? error.message : 'busy'}).`, url)
     }
     const webhooks = await ensureWebhooks(creds, plans, (plan) => receiverUrl(site.slug as string, plan.ruleId ?? 0), secret, site.slug)
+    // The one webhook that needs no rule: the site hears of a Lead that became a customer. Not made from a single rule's page.
+    if (onlyRule === undefined) webhooks.push(await ensureLeadConversionWebhook(creds, site.slug, secret))
     for (const r of refused) {
         // No webhook for it, and any an earlier setup made (before the rule had such a filter) is switched off, so ERPNext stops sending what the rule excludes.
         let switchedOff = ''
@@ -389,6 +392,64 @@ export async function setupErpWebhooks(req: PayloadRequest, siteId: number | str
     }
     return { ok: webhooks.every((w) => w.action !== 'failed'), url, newSecret, webhooks }
 }
+
+/**
+ * The webhook that tells the site a Lead became a customer. ERPNext 15 marks a Lead Converted with a direct database write, which fires no Lead webhook, but making the Customer
+ * does fire one. So it is on Customer, After Insert (not On Update: that would send it again at every later save of the Customer), with the condition `doc.lead_name` (only a Customer
+ * made from a Lead). It posts to the site's own address (`/api/erpnext-sync?site=<slug>`), signed with the connection's webhook secret, and the plugin reports the conversion to the
+ * platform (sync/leadConversion.ts). Each site has its own, also when sites share an ERPNext.
+ */
+const LEAD_WEBHOOK_JSON = `{
+  "event": "after_insert",
+  "doctype": "Customer",
+  "data": {
+    "name": {{ doc.name | tojson }},
+    "lead_name": {{ doc.lead_name | tojson }},
+    "email_id": {{ doc.email_id | tojson }},
+    "mobile_no": {{ doc.mobile_no | tojson }}
+  }
+}`
+
+export const leadWebhookName = (siteSlug: string): string => `OpsCMS ${siteSlug}: Lead converted (when a Customer is made from a Lead)`
+export const leadWebhookUrl = (siteSlug: string): string => `${(process.env.PAYLOAD_PUBLIC_SERVER_URL ?? '').replace(/\/+$/, '')}/api/erpnext-sync?site=${encodeURIComponent(siteSlug)}`
+
+/** Where the site's lead-conversion webhook stands in ERPNext: found by its name, or as a Customer webhook with the site's address. Throws when ERPNext does not answer. */
+async function leadWebhookState(creds: ERPNextCredentials, siteSlug: string): Promise<{ name?: string; state: ErpWebhookState }> {
+    const lookup = async (conditions: unknown[][]) => {
+        const found = await erp(creds, 'GET', `/api/resource/Webhook?fields=${encodeURIComponent('["name","enabled"]')}&filters=${encodeURIComponent(JSON.stringify(conditions))}&limit_page_length=0`)
+        if (found.status !== 200) throw new Error(`ERPNext answered ${found.status} when looking for the lead webhook`)
+        return (found.body.data as Array<{ name?: string; enabled?: unknown }> | undefined) ?? []
+    }
+    const rows = [...(await lookup([['name', '=', leadWebhookName(siteSlug)]])), ...(await lookup([['webhook_doctype', '=', 'Customer'], ['request_url', '=', leadWebhookUrl(siteSlug)]]))]
+    return { name: rows[0]?.name, state: stateOf(rows) }
+}
+
+/** Makes the lead-conversion webhook, or brings the one that is there up to date (its address, its secret and its body). */
+export async function ensureLeadConversionWebhook(creds: ERPNextCredentials, siteSlug: string, secret: string): Promise<ErpWebhookSetupResult['webhooks'][number]> {
+    const rule = 'Lead converted'
+    try {
+        const present = await leadWebhookState(creds, siteSlug)
+        const doc = {
+            webhook_doctype: 'Customer',
+            webhook_docevent: 'after_insert',
+            enabled: 1,
+            condition: 'doc.lead_name',
+            request_url: leadWebhookUrl(siteSlug),
+            request_method: 'POST',
+            request_structure: 'JSON',
+            webhook_json: LEAD_WEBHOOK_JSON,
+            enable_security: 1,
+            webhook_secret: secret,
+            timeout: 10,
+        }
+        const written = present.name ? await erp(creds, 'PUT', `/api/resource/Webhook/${encodeURIComponent(present.name)}`, doc) : await erp(creds, 'POST', '/api/resource/Webhook', { ...doc, name: leadWebhookName(siteSlug) })
+        if (written.status !== 200 && written.status !== 201) throw new Error(`ERPNext answered ${written.status}: ${String(written.body.exception ?? written.body._server_messages ?? '').slice(0, 160)}`)
+        return { doctype: 'Customer', docevent: 'after_insert', rule, ruleId: null, action: present.name ? 'updated' : 'created', skipped: [] }
+    } catch (error) {
+        return { doctype: 'Customer', docevent: 'after_insert', rule, ruleId: null, action: 'failed', error: error instanceof Error ? error.message : String(error), skipped: [] }
+    }
+}
+
 
 const stateOf = (rows: Array<{ enabled?: unknown }>): ErpWebhookState => (rows.length === 0 ? 'missing' : rows.some((r) => r.enabled === 1 || r.enabled === true) ? 'enabled' : 'disabled')
 
@@ -406,9 +467,9 @@ export async function webhookStatus(req: PayloadRequest, siteId: number | string
     const rules = await payload.find({ collection: 'erpnext-sync-rules' as CollectionSlug, where: { and: [{ site: { equals: siteId } }, { isActive: { equals: true } }] } as never, limit: 100, pagination: false, depth: 0, overrideAccess: true })
     const active = (rules.docs as unknown as Array<{ id: number | string; label?: string; doctype?: string; updateOnly?: boolean | null }>).filter((r) => r.doctype)
     const updateOnly = new Set(active.filter((r) => r.updateOnly === true).map((r) => r.id))
-    if (active.length === 0) return { ok: true, url, doctypes: [] }
     const connection = await siteCredentials(req, site.slug)
-    if (!connection.creds) return none(connection.error, url)
+    // A site with no rule and no working connection has nothing to show; one with rules and no connection is told why.
+    if (!connection.creds) return active.length === 0 ? { ok: true, url, doctypes: [] } : none(connection.error, url)
     const { creds } = connection
     try {
         // Every webhook of this CMS for the site, whichever rule it is for: they all start with the site's receiver address.
@@ -417,9 +478,11 @@ export async function webhookStatus(req: PayloadRequest, siteId: number | string
         if (found.status !== 200) return none(`ERPNext answered ${found.status} when asked for its webhooks.`, url)
         const hooks = (found.body.data as Array<{ webhook_doctype?: string; webhook_docevent?: string; enabled?: unknown; request_url?: string }> | undefined) ?? []
         const submittable = await submittableDoctypes(creds, active.map((r) => r.doctype as string))
+        const lead = await leadWebhookState(creds, site.slug)
         return {
             ok: true,
             url,
+            leadConversion: lead.state,
             // One row for each rule: which of ITS webhooks exist, found by the rule id in their address.
             doctypes: active.map((rule) => {
                 const own = hooks.filter((h) => h.webhook_doctype === rule.doctype && (h.request_url ?? '').endsWith(`&rule=${rule.id}`))

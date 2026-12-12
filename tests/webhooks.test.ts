@@ -6,7 +6,7 @@ import { after, before, describe, it } from 'node:test'
 import type { ERPNextSyncRule } from '../src/sync/transforms'
 import type { ERPNextCredentials } from '../src/types'
 
-import { conditionFromFilters, disableWebhooksAt, ensureWebhooks, filterFields, filtersAccept, jinjaLiteral, planWebhooks, rulesWithoutCondition, webhookJson, webhookName } from '../src/webhooks/webhooks'
+import { conditionFromFilters, disableWebhooksAt, ensureLeadConversionWebhook, ensureWebhooks, leadWebhookName, leadWebhookUrl, filterFields, filtersAccept, jinjaLiteral, planWebhooks, rulesWithoutCondition, webhookJson, webhookName } from '../src/webhooks/webhooks'
 
 const rule = (extra: Record<string, unknown> = {}) =>
     ({
@@ -211,6 +211,35 @@ describe('creating the webhooks in ERPNext', () => {
         assert.deepEqual(moved.map((r) => r.action), ['updated', 'updated'])
         assert.equal(store.length, 2)
         assert.equal(store[0].request_url, 'https://new-cms.example.test/api/erpnext-rule-sync?site=shop&rule=7')
+    })
+
+    it('makes the webhook that tells the site a Lead became a customer, on Customer after insert, only for a Customer made from a Lead, and brings it up to date the second time', async () => {
+        process.env.PAYLOAD_PUBLIC_SERVER_URL = 'https://cms.example.test/'
+        store = []
+        const first = await ensureLeadConversionWebhook(creds, 'avril', 'lead-secret')
+        assert.equal(first.action, 'created')
+        assert.equal(store.length, 1)
+        assert.equal(store[0].name, leadWebhookName('avril'))
+        assert.equal(store[0].webhook_doctype, 'Customer')
+        assert.equal(store[0].webhook_docevent, 'after_insert')
+        assert.equal(store[0].condition, 'doc.lead_name')
+        assert.equal(store[0].request_url, 'https://cms.example.test/api/erpnext-sync?site=avril')
+        assert.equal(store[0].request_url, leadWebhookUrl('avril'))
+        assert.equal(store[0].webhook_secret, 'lead-secret')
+        assert.match(String(store[0].webhook_json), /"lead_name": \{\{ doc\.lead_name \| tojson \}\}/)
+        const second = await ensureLeadConversionWebhook(creds, 'avril', 'lead-secret-2')
+        assert.equal(second.action, 'updated')
+        assert.equal(store.length, 1, 'nothing is made twice')
+        assert.equal(store[0].webhook_secret, 'lead-secret-2')
+    })
+
+    it('finds a lead webhook made earlier by hand, under another name, by the Customer and the site\'s address, and does not make a second', async () => {
+        process.env.PAYLOAD_PUBLIC_SERVER_URL = 'https://cms.example.test'
+        store = [{ name: 'Lead converted (hand made)', webhook_doctype: 'Customer', webhook_docevent: 'after_insert', request_url: 'https://cms.example.test/api/erpnext-sync?site=avril', enabled: 0 }]
+        const out = await ensureLeadConversionWebhook(creds, 'avril', 'x')
+        assert.equal(out.action, 'updated')
+        assert.equal(store.length, 1)
+        assert.equal(store[0].enabled, 1, 'it is switched on')
     })
 
     it('switches off, without deleting, the webhooks that carry an address (a rule that can no longer have them)', async () => {

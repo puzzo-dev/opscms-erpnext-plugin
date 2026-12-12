@@ -53,13 +53,13 @@ function blocksFor(where: Where | null, status: ErpWebhookStatus | null, result:
     }
     if (!where) return [heading, { type: 'alert', tone: 'info', text: 'Save the document first. Then you can set up the webhooks.' }]
     const rows = (status?.doctypes ?? []).filter((d) => where.scope !== 'rule' || d.ruleIds.map(String).includes(String(where.ruleId)))
-    const label = where.scope === 'rule' && rows[0] ? `Set up the ERPNext webhooks for ${rows[0].doctype}` : 'Set up ERPNext webhooks for every rule'
+    const label = where.scope === 'rule' && rows[0] ? `Set up the ERPNext webhooks for ${rows[0].doctype}` : 'Set up the ERPNext webhooks'
     const blocks: Block[] = [heading, about]
     blocks.push({ type: 'button', label, tone: 'secondary', action: { action: 'webhooks-setup' }, disabled: where.scope === 'rule' && rows.length === 0 })
     if (status?.error) blocks.push({ type: 'alert', tone: 'error', text: status.error })
     if (status && !status.ok) blocks.push({ type: 'button', label: 'Check again', tone: 'secondary', action: { action: 'webhooks-refresh' } })
     if (status?.ok && rows.length === 0) {
-        blocks.push({ type: 'text', text: where.scope === 'rule' ? 'This rule is not active, so it needs no webhook.' : 'This site has no active sync rule, so there is nothing to set up.' })
+        blocks.push({ type: 'text', text: where.scope === 'rule' ? 'This rule is not active, so it needs no webhook.' : 'This site has no active sync rule, so only the webhook for a converted Lead is needed.' })
     }
     if (rows.length > 0) {
         blocks.push({
@@ -81,6 +81,9 @@ function blocksFor(where: Where | null, status: ErpWebhookStatus | null, result:
                 afterSubmit: state(d.afterSubmit, '-'),
             })),
         })
+    }
+    if (where.scope === 'site' && status?.ok && status.leadConversion) {
+        blocks.push({ type: 'text', text: `A Lead that became a customer (a Customer made from a Lead): ${WORDS[status.leadConversion]}` })
     }
     if (result && !result.ok) {
         if (result.error) blocks.push({ type: 'alert', tone: 'error', text: result.error })
