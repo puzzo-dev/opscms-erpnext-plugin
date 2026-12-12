@@ -20,7 +20,7 @@
 
 - Removed: `/api/erpnext-proxy/*`, `/api/anonymous-upload` and the endpoints for the lists (`fetch-companies`, `erpnext-doctypes`, and the others). The platform already refused the proxy and the upload. The lists are actions that the platform draws.
 - There is no separate "refresh companies" action. The company list holds the companies ERPNext named when the connection was saved.
-- `/api/retry-dead-letters` is the address of the retry endpoint. A site's admin must name a site.
+- The retry endpoint is `/api/retry-dead-letters`. A site's admin must name a site.
 - `/api/erpnext/link-customer/:id` asks the shop to save the id. It answers 404 when no shop is installed.
 - The event "ERPNext Sync Failed" is removed. The plugin never raised it.
 - A failed connection check now reports the slug of the site when the row names the site by its id. Before, the event had no site.
