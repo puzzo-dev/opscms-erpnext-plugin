@@ -1,3 +1,4 @@
+import '../support/installAtLoad'
 import { describe, it } from 'node:test'
 import assert from 'node:assert'
 import { createHmac, randomBytes } from 'node:crypto'

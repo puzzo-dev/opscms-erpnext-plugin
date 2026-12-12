@@ -1,21 +1,8 @@
 {
   "name": "opscms-erpnext-plugin",
-  "version": "2.8.2",
-  "description": "Payload CMS plugin for ERPNext integration. Multi-doctype form workflows, credential management, proxy endpoints, and async job forwarding.",
-  "main": "dist/index.js",
-  "module": "dist/index.mjs",
-  "types": "dist/index.d.ts",
+  "version": "3.0.0",
+  "description": "Opscloud Sync for an OpsCMS platform: a site's connection to its ERPNext, inbound sync rules, dead letters, and a workflow step that reads and writes ERPNext.",
   "exports": {
-    ".": {
-      "import": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/index.mjs"
-      },
-      "require": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/index.js"
-      }
-    },
     "./capabilities": {
       "import": {
         "types": "./dist/capabilities.d.mts",
@@ -24,96 +11,6 @@
       "require": {
         "types": "./dist/capabilities.d.ts",
         "default": "./dist/capabilities.js"
-      }
-    },
-    "./components/ERPNextDocTypeSelect": {
-      "import": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/ERPNextDocTypeSelect/index.mjs"
-      },
-      "require": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/ERPNextDocTypeSelect/index.js"
-      }
-    },
-    "./components/ERPNextTargetFieldSelect": {
-      "import": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/ERPNextTargetFieldSelect/index.mjs"
-      },
-      "require": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/ERPNextTargetFieldSelect/index.js"
-      }
-    },
-    "./components/CompanySelect": {
-      "import": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/CompanySelect/index.mjs"
-      },
-      "require": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/CompanySelect/index.js"
-      }
-    },
-    "./components/CmsCollectionSelect": {
-      "import": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/CmsCollectionSelect/index.mjs"
-      },
-      "require": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/CmsCollectionSelect/index.js"
-      }
-    },
-    "./components/CmsCollectionFieldSelect": {
-      "import": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/CmsCollectionFieldSelect/index.mjs"
-      },
-      "require": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/CmsCollectionFieldSelect/index.js"
-      }
-    },
-    "./components/CmsLookupFieldSelect": {
-      "import": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/CmsLookupFieldSelect/index.mjs"
-      },
-      "require": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/CmsLookupFieldSelect/index.js"
-      }
-    },
-    "./components/WorkflowSourceSelect": {
-      "import": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/WorkflowSourceSelect/index.mjs"
-      },
-      "require": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/WorkflowSourceSelect/index.js"
-      }
-    },
-    "./components/ERPNextConnectPanel": {
-      "import": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/ERPNextConnectPanel/index.mjs"
-      },
-      "require": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/ERPNextConnectPanel/index.js"
-      }
-    },
-    "./components/ERPNextCustomerGroupSelect": {
-      "import": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/ERPNextCustomerGroupSelect/index.mjs"
-      },
-      "require": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/components/ERPNextCustomerGroupSelect/index.js"
       }
     }
   },
@@ -124,39 +21,31 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "tsup src/index.ts src/capabilities.ts src/components/ERPNextDocTypeSelect/index.tsx src/components/ERPNextTargetFieldSelect/index.tsx src/components/CompanySelect/index.tsx src/components/CmsCollectionSelect/index.tsx src/components/CmsCollectionFieldSelect/index.tsx src/components/CmsLookupFieldSelect/index.tsx src/components/WorkflowSourceSelect/index.tsx src/components/ERPNextConnectPanel/index.tsx src/components/ERPNextCustomerGroupSelect/index.tsx --format cjs,esm --dts --clean --out-dir dist --external ioredis",
-    "dev": "tsup src/index.ts src/capabilities.ts src/components/ERPNextDocTypeSelect/index.tsx src/components/ERPNextTargetFieldSelect/index.tsx src/components/CompanySelect/index.tsx src/components/CmsCollectionSelect/index.tsx src/components/CmsCollectionFieldSelect/index.tsx src/components/CmsLookupFieldSelect/index.tsx src/components/WorkflowSourceSelect/index.tsx src/components/ERPNextConnectPanel/index.tsx src/components/ERPNextCustomerGroupSelect/index.tsx --format cjs,esm --dts --watch --out-dir dist --external ioredis",
+    "build": "tsup && tsup src/capabilities.ts --no-config --format cjs,esm --dts --out-dir dist --external payload --external opscms-sdk",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test 'tests/**/*.test.ts'",
-    "lint": "eslint src",
     "prepublishOnly": "npm run build"
   },
   "keywords": [
     "payload",
     "payloadcms",
+    "payload-plugin",
+    "opscms",
     "erpnext",
-    "cms",
-    "plugin"
+    "sync"
   ],
   "author": "IVarse",
   "license": "MIT",
-  "peerDependencies": {
-    "@payloadcms/ui": "^3.84.1 || ^3.86.0",
-    "payload": "^3.0.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0"
-  },
-  "dependencies": {
-    "ioredis": "^5.4.1"
-  },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "@types/react": "^19.0.0",
-    "next": "16.4.6",
     "opscms-sdk": "file:../opscms-sdk",
     "payload": "^3.0.0",
     "tsup": "^8.0.0",
     "tsx": "^4.0.0",
     "typescript": "^5.7.0"
+  },
+  "opscms": {
+    "plugin": true,
+    "bundle": "dist/plugin.js"
   }
 }

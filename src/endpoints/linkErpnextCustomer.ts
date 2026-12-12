@@ -2,11 +2,16 @@ import type { Endpoint, PayloadRequest } from 'payload'
 
 import { platform } from 'opscms-sdk'
 
+import { shopCapability } from '../shopCapabilities'
+
 /**
  * POST /api/erpnext/link-customer/:id
  *
- * Internal-only endpoint that links a Payload customer to its ERPNext Customer id.
+ * Internal-only endpoint that links a customer to its ERPNext Customer id.
  * Only the platform's own servers may call it: the request must carry a service secret (`internal` of the platform).
+ *
+ * The customer's ERPNext id is a field of the shop (the shop adds it to the platform's customers), so the plugin does not write it. It asks the shop
+ * to (`commerce.linkErpCustomer`). A platform without a shop has nothing to link to and answers 404.
  *
  * The path is namespaced under `/erpnext/` — NOT under `/customers/` — deliberately: a
  * config-level endpoint whose path begins with a collection slug (`/customers/...`) is
@@ -29,12 +34,9 @@ export const linkErpnextCustomerEndpoint: Endpoint = {
                 return Response.json({ error: 'erpnextCustomer is required' }, { status: 400 })
             }
 
-            await req.payload.update({
-                collection: 'customers' as never,
-                id,
-                data: { erpnextCustomer, erpnextSyncedAt: new Date().toISOString() } as never,
-                overrideAccess: true,
-            })
+            const link = shopCapability('commerce.linkErpCustomer')
+            if (!link) return Response.json({ error: 'No shop is installed to keep the link.' }, { status: 404 })
+            await link(req, id, erpnextCustomer)
 
             return Response.json({ success: true })
         } catch (error) {

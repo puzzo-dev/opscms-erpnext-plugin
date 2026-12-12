@@ -1,3 +1,4 @@
+import '../support/installAtLoad'
 import assert from 'node:assert/strict'
 import { after, before, beforeEach, describe, it } from 'node:test'
 
