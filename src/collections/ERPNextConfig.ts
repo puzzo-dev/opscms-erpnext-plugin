@@ -256,6 +256,8 @@ export const ERPNextConfig: CollectionConfig = {
                             fields: [
                                 {
                                     name: 'apiKey',
+                                    // Marked so the platform hides it in the activity log and moves it under the site's own key when asked.
+                                    custom: { opscmsSecret: true },
                                     type: 'text',
                                     // Deliberately optional, not just conditionally required. authMethod
                                     // is read-only and only ever flips to 'oauth' *after* a successful
@@ -290,6 +292,8 @@ export const ERPNextConfig: CollectionConfig = {
                                 },
                                 {
                                     name: 'apiSecret',
+                                    // Marked so the platform hides it in the activity log and moves it under the site's own key when asked.
+                                    custom: { opscmsSecret: true },
                                     type: 'text',
                                     // See apiKey's comment above — same deliberately-optional reasoning.
                                     access: {
@@ -340,6 +344,8 @@ export const ERPNextConfig: CollectionConfig = {
                                 },
                                 {
                                     name: 'oauthClientSecret',
+                                    // Marked so the platform hides it in the activity log and moves it under the site's own key when asked.
+                                    custom: { opscmsSecret: true },
                                     type: 'text',
                                     access: { create: adminOrAboveField, update: adminOrAboveField },
                                     admin: { description: 'Set automatically by the Connect via OAuth flow below.', readOnly: true, width: '50%' },
@@ -365,6 +371,8 @@ export const ERPNextConfig: CollectionConfig = {
                         },
                         {
                             name: 'oauthAccessToken',
+                            // Marked so the platform hides it in the activity log and moves it under the site's own key when asked.
+                            custom: { opscmsSecret: true },
                             type: 'text',
                             admin: { hidden: true, description: 'Internal — OAuth2 access token, set by Connect via OAuth.' },
                             hooks: {
@@ -380,6 +388,8 @@ export const ERPNextConfig: CollectionConfig = {
                         },
                         {
                             name: 'oauthRefreshToken',
+                            // Marked so the platform hides it in the activity log and moves it under the site's own key when asked.
+                            custom: { opscmsSecret: true },
                             type: 'text',
                             admin: { hidden: true, description: 'Internal — OAuth2 refresh token, used to silently renew an expired access token.' },
                             hooks: {
@@ -495,6 +505,8 @@ export const ERPNextConfig: CollectionConfig = {
                         },
                         {
                             name: 'webhookSecret',
+                            // Marked so the platform hides it in the activity log and moves it under the site's own key when asked.
+                            custom: { opscmsSecret: true },
                             type: 'text',
                             admin: {
                                 description: 'HMAC-SHA256 secret for verifying inbound ERPNext webhooks. Choose one here and enter the same one in ERPNext → Webhook → Secret. Deliveries without a matching signature are refused.',

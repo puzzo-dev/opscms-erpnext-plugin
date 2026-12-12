@@ -26,6 +26,8 @@ const RULES: Record<string, CollectionRules> = {
     // The connection and its keys: one row per site. A site that has not switched the plugin on is given none of them.
     'erpnext-config': {
         settings: true,
+        // One row per site: the table has no unique index on the site, so the platform keeps the rule.
+        onePerSite: true,
         refreshesWebsiteWhen: (after, before) => companyCurrencyOf(after) !== companyCurrencyOf(before),
     },
     // How records of ERPNext become rows of a collection. A site may have many.

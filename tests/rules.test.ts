@@ -4,6 +4,7 @@ import { describe, it } from 'node:test'
 
 import type { CollectionConfig } from 'payload'
 
+import { ERPNextConfig } from '../src/collections/ERPNextConfig'
 import { companyCurrencyOf, withErpRules } from '../src/rules'
 
 const collection = (slug: string) => ({ slug, fields: [] }) as unknown as CollectionConfig
@@ -26,6 +27,24 @@ describe('what the plugin says about its collections', () => {
         assert.equal(rulesOf('erpnext-sync-rules').settings, true)
         assert.equal(rulesOf('erpnext-dead-letters').keptOnRedesign, false)
         assert.notEqual(rulesOf('erpnext-config').keptOnRedesign, false)
+    })
+
+    it('says the connection is one row per site, and no other collection is', () => {
+        assert.equal(rulesOf('erpnext-config').onePerSite, true)
+        for (const slug of ['erpnext-sync-rules', 'erpnext-dead-letters', 'erp-sync-checks']) assert.notEqual(rulesOf(slug).onePerSite, true, slug)
+    })
+
+    it('marks every key, secret and token of the connection, so the platform hides them in its log and can move them under the site\'s key', () => {
+        const marked: string[] = []
+        const walk = (fields: Array<Record<string, any>>): void => {
+            for (const field of fields) {
+                if (field.custom?.opscmsSecret === true) marked.push(field.name)
+                walk(field.fields ?? [])
+                for (const tab of field.tabs ?? []) walk(tab.fields ?? [])
+            }
+        }
+        walk(ERPNextConfig.fields as never)
+        assert.deepEqual(marked.sort(), ['apiKey', 'apiSecret', 'oauthAccessToken', 'oauthClientSecret', 'oauthRefreshToken', 'webhookSecret'])
     })
 
     it('refuses a collection it has said nothing about', () => {
