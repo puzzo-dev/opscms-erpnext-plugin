@@ -1,12 +1,14 @@
 import type { PayloadRequest } from 'payload'
 
+import { platform } from 'opscms-sdk'
+
 import { authHeaders } from '../connection'
 import type { EmitSystemEventFn, ERPNextCredentials } from '../types'
 import { erpFetch } from '../utils/network'
 import { EVENTS } from '../events'
 
 /**
- * A Lead ERPNext converted, as the ERPNext webhooks tell it, raised as the platform's `erpnext.lead.converted` event with the person's email addresses and phone
+ * A Lead ERPNext converted, as the ERPNext webhooks tell it, reported to the platform (`conversions.leadConverted`) and raised as the `erpnext.lead.converted` event with the person's email addresses and phone
  * numbers. The platform reports it to the site's Google Analytics for the visitor whose form became the Lead; nothing is written to ERPNext.
  *
  * ERPNext 15 marks a Lead Converted with a direct database write when a Customer is made from it, which runs no hook, so no webhook on the Lead hears it. The Customer
@@ -77,7 +79,11 @@ export async function convertedLeadContact(
     }
 }
 
-/** Raises the event for the site; false when it could not be (no host emitter, nothing to find the person by, or the emitter failed). */
+/**
+ * Tells of the conversion twice, each on its own: the platform is asked to report it to the site's analytics (`conversions.leadConverted`), and the event is raised for
+ * the site's workflows. A fault in one does not stop the other. True when the event was raised; false when it could not be (no host emitter, nothing to find the person
+ * by, or the emitter failed). The platform's report is never held up by the event, and its fault is logged.
+ */
 export async function raiseLeadConverted(
     req: PayloadRequest,
     emit: EmitSystemEventFn | undefined,
@@ -85,6 +91,11 @@ export async function raiseLeadConverted(
     contact: ConvertedLeadContact,
 ): Promise<boolean> {
     if (!emit || (!contact.emails.length && !contact.phones.length)) return false
+    try {
+        await platform().conversions.leadConverted(req.payload, siteSlug, { name: contact.name, emails: contact.emails, phones: contact.phones })
+    } catch (err) {
+        req.payload.logger.warn(`[ERPNext-Sync] Lead ${contact.name} converted, but the platform could not report it: ${err instanceof Error ? err.message : String(err)}`)
+    }
     try {
         await emit(req.payload, EVENTS.LEAD_CONVERTED, { siteSlug, data: { lead: contact } }, req)
         return true

@@ -29,12 +29,15 @@ const hasSiteField = (fields: unknown): boolean => {
     )
 }
 
+/** The leads the plugin told the platform became customers. */
+export const leadsConverted: Array<{ siteSlug: string; lead: unknown }> = []
 /** The claims held now (in memory). */
 const held = new Set<string>()
 const windows = new Map<string, { count: number; resetAt: number }>()
 export const resetFakePlatform = (): void => {
     windows.clear()
     held.clear()
+    leadsConverted.length = 0
     raised.length = 0
     addressesAsked.length = 0
     systemEvents.removeAllListeners()
@@ -115,6 +118,8 @@ const services = {
         },
         updatesOnly: (_payload, collection) => updatesOnlyCollections.has(collection),
     },
+    // What the plugin told the platform about leads that became customers.
+    conversions: { leadConverted: async (_payload, siteSlug, lead) => void leadsConverted.push({ siteSlug, lead }) },
     // In memory, one process: a claim is held until it is given back, and a row lock runs the function at once with a request of its own.
     locks: {
         claim: async (_payload, key) => (held.has(key) ? false : (held.add(key), true)),

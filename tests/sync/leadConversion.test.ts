@@ -7,6 +7,7 @@ import { afterEach, describe, it } from 'node:test'
 import type { PayloadRequest } from 'payload'
 
 import { EVENTS } from '../../src/events'
+import { leadsConverted } from '../support/fakePlatform'
 import { contactOf, convertedLeadContact, convertedLeadName, raiseLeadConverted } from '../../src/sync/leadConversion'
 
 /**
@@ -94,6 +95,7 @@ describe('raising the event', () => {
         const contact = { name: 'L1', emails: ['a@b.co'], phones: [] }
         assert.equal(await raiseLeadConverted(req, emit, 'avril', contact), true)
         assert.deepEqual(raised, [[EVENTS.LEAD_CONVERTED, { siteSlug: 'avril', data: { lead: contact } }]])
+        assert.deepEqual(leadsConverted, [{ siteSlug: 'avril', lead: contact }], 'the platform was asked to report it too')
     })
 
     it('raises nothing without an emitter or anything to find the person by, and survives an emitter that fails', async () => {
@@ -104,5 +106,19 @@ describe('raising the event', () => {
         assert.equal(await raiseLeadConverted(req, async () => undefined, 'avril', { name: 'L1', emails: [], phones: [] }), false)
         assert.equal(await raiseLeadConverted(req, emit, 'avril', { name: 'L1', emails: ['a@b.co'], phones: [] }), false)
         assert.match(warnings.at(-1) ?? '', /queue down/)
+    })
+
+    it('still raises the event when the platform cannot report it, and says so in the log', async () => {
+        const { registerPlatform, platform } = await import('opscms-sdk')
+        const real = platform()
+        registerPlatform({ ...real, conversions: { leadConverted: async () => { throw new Error('analytics down') } } } as never)
+        try {
+            const raised: unknown[] = []
+            assert.equal(await raiseLeadConverted(req, async (...args: unknown[]) => void raised.push(args), 'avril', { name: 'L1', emails: ['a@b.co'], phones: [] }), true)
+            assert.equal(raised.length, 1)
+            assert.match(warnings.at(-1) ?? '', /analytics down/)
+        } finally {
+            registerPlatform(real)
+        }
     })
 })
