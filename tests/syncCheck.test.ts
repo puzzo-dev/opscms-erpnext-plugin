@@ -6,7 +6,7 @@ import type { ERPNextSyncRule } from '../src/sync/transforms'
 import type { ERPNextCredentials } from '../src/types'
 
 import { keepCapabilities } from '../src/shopCapabilities'
-import { ORDER_GRACE_MS, checkOrders, filterParts, filtersSince, newestModified, ruleFingerprint, ruleSince } from '../src/syncCheck/check'
+import { ORDER_GRACE_MS, checkOrders, filterParts, healConnections, filtersSince, newestModified, ruleFingerprint, ruleSince } from '../src/syncCheck/check'
 
 const creds: ERPNextCredentials = { url: 'https://erp.example.test', apiKey: 'k', apiSecret: 's', authMethod: 'api_key' }
 const reply = (body: unknown, status = 200): typeof fetch => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch
@@ -120,6 +120,40 @@ describe('the check of orders that should have reached ERPNext', () => {
     it('records nothing on a server with no shop', async () => {
         const { payload, written } = database()
         assert.equal(await checkOrders(payload, 3, now), 0)
+        assert.deepEqual(written, [])
+    })
+})
+
+describe('putting the connection status right in the check', () => {
+    const configs = [
+        { id: 1, site: 7, connectionStatus: 'disconnected' },
+        { id: 2, site: 8, connectionStatus: 'connected' },
+        { id: 3, site: 9, connectionStatus: 'untested' },
+    ]
+    const world = () => {
+        const written: Array<Record<string, unknown>> = []
+        const payload = {
+            findByID: async ({ id }: { id: number }) => ({ slug: `site-${id}` }),
+            update: async (args: Record<string, unknown>) => void written.push(args),
+        }
+        return { req: { payload } as never, written }
+    }
+
+    it('asks only the connections that are not marked connected, once, and writes only the good news', async () => {
+        const { req, written } = world()
+        const asked: string[] = []
+        const changed = await healConnections(req, configs, async (slug) => (asked.push(slug), slug === 'site-7'))
+        assert.deepEqual(asked.sort(), ['site-7', 'site-9'])
+        assert.equal(changed, 2, 'both were changed in the answer: one is connected, the other is not')
+        assert.deepEqual(written.map((w) => [w.id, (w.data as { connectionStatus: string }).connectionStatus]), [[1, 'connected']], 'a connection that did not answer is not written as disconnected here')
+        assert.deepEqual((written[0].context as Record<string, unknown>).skipAutoFetch, true, 'the write does not start the company fetch')
+    })
+
+    it('leaves a connection that is marked connected alone', async () => {
+        const { req, written } = world()
+        const asked: string[] = []
+        await healConnections(req, [configs[1]], async (slug) => (asked.push(slug), true))
+        assert.deepEqual(asked, [])
         assert.deepEqual(written, [])
     })
 })

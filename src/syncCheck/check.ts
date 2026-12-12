@@ -8,6 +8,7 @@ import { shopCapability } from '../shopCapabilities'
 import type { ERPNextCredentials } from '../types'
 import { claimOwned, releaseOwned, renewOwned } from '../utils/claims'
 import { erpFetch } from '../utils/network'
+import { reconnectErpnext, type ErpConnectionStatus } from './reconnect'
 import type { ErpFilter, ErpSyncCheckResult, ErpSyncCheckRow, ErpSyncCheckState, ErpSyncCheckTotals } from './types'
 
 /**
@@ -281,6 +282,46 @@ export async function checkOrders(payload: Payload, siteId: number | string, now
     return stuck
 }
 
+/**
+ * A connection marked "disconnected" or "untested" is asked once more, with the credentials the plugin holds (an expired login is renewed on the way), and marked "connected"
+ * when it answers. A restart of the CMS can make a call fail at that moment and mark a connection "disconnected", and nothing else marks it "connected" again. A connection that
+ * is already "connected" is left alone: the plugin's own calls mark it "disconnected" when they fail. A connection that does not answer stays as it is, and the next check
+ * (ten minutes on) asks again. `works` is what a call to the site's ERPNext is: tried here without one.
+ */
+export async function healConnections(
+    req: PayloadRequest,
+    configs: Array<Record<string, unknown>>,
+    works?: (siteSlug: string) => Promise<boolean>,
+): Promise<number> {
+    const { payload } = req
+    const stale = configs.filter((doc) => doc.connectionStatus !== 'connected')
+    const connections: Array<{ id: number | string; siteSlug: string; status?: ErpConnectionStatus }> = []
+    for (const doc of stale) {
+        const siteId = idOf(doc.site)
+        if (siteId === null) continue
+        const site = (await payload.findByID({ collection: 'sites', id: siteId, depth: 0, overrideAccess: true, disableErrors: true, select: { slug: true } as never })) as { slug?: string } | null
+        if (site?.slug) connections.push({ id: doc.id as number | string, siteSlug: site.slug, status: doc.connectionStatus as ErpConnectionStatus | undefined })
+    }
+    const results = await reconnectErpnext(connections, {
+        attempts: 1,
+        works:
+            works ??
+            (async (siteSlug) => {
+                const creds = await getCredentials(payload, siteSlug, req)
+                if (!creds) return false
+                const response = await erpFetch(`${creds.url}/api/method/frappe.auth.get_logged_user`, { headers: authHeaders(creds), signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) })
+                return response.ok
+            }),
+        // The write is only the status: it must not start the company fetch that an admin's own save starts.
+        setStatus: async (id, status) => {
+            // Only good news is written here: a connection that fails is marked by the call that failed, which also says so to the site's workflows.
+            if (status !== 'connected') return
+            await payload.update({ collection: 'erpnext-config' as CollectionSlug, id, data: { connectionStatus: status } as never, overrideAccess: true, depth: 0, context: { skipAutoFetch: true } })
+        },
+    })
+    return results.filter((r) => r.changed).length
+}
+
 /** Every document of a collection that matches, read a page at a time until the last page: a limit would silently leave out whatever lies past it. */
 async function findAll(payload: Payload, collection: CollectionSlug, where: Record<string, unknown>): Promise<Array<Record<string, unknown>>> {
     const all: Array<Record<string, unknown>> = []
@@ -336,6 +377,8 @@ export async function runErpSyncCheck(req: PayloadRequest, now: Date = new Date(
             const siteId = idOf(doc.site)
             if (siteId !== null && !bySite.has(siteId)) bySite.set(siteId, [])
         }
+
+        await healConnections(req, configs).catch((error) => payload.logger.error({ err: error }, '[erpSyncCheck] the status of the connections could not be put right'))
 
         let lostClaim = false
         for (const [siteId, siteRules] of bySite) {
