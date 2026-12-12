@@ -1,5 +1,31 @@
 # Changelog
 
+## 3.0.0
+
+**Installed from npm.** The plugin is installed from the Plugins page. It is no longer part of the platform, so an update needs no deploy. It needs a platform that installs plugin bundles (opscms-sdk 0.2.0).
+
+**One file.** The package builds one file, `dist/plugin.js`. It has no dependencies. It uses the address check, the credential keys, the rate limit and the access rules of the platform, and has no copy of them.
+
+**Drawn by the platform.** The lists (DocType, fields, customer group, company, collection, collection field) and the Connect panel are drawn by the platform from what the plugin describes. The plugin has no React components. The DocType list is one flat, paged list that you can search. The sync rules show the collections that are in the menu of the person.
+
+**No imports.** The package no longer exports its functions. The platform and other plugins ask for them as capabilities (`erp.*`). It publishes `opscms-erpnext-plugin/capabilities` (types).
+
+**Own tables.** The plugin makes its tables when it is installed (`erpnext-sync:20261212_100000_create_tables`). A database that has them already keeps them.
+
+**Website refresh.** The website of a site is refreshed only when the currency of the company of the connection changes. A renewed token changes nothing the website shows.
+
+**Add a note.** The code that adds a note to an ERPNext document moved from the platform into the plugin. It works as before.
+
+**Changes of behavior.**
+
+- Removed: `/api/erpnext-proxy/*`, `/api/anonymous-upload` and the endpoints for the lists (`fetch-companies`, `erpnext-doctypes`, and the others). The platform already refused the proxy and the upload. The lists are actions that the platform draws.
+- There is no separate "refresh companies" action. The company list holds the companies ERPNext named when the connection was saved.
+- `/api/retry-dead-letters` is the address of the retry endpoint. A site's admin must name a site.
+- `/api/erpnext/link-customer/:id` asks the shop to save the id. It answers 404 when no shop is installed.
+- The event "ERPNext Sync Failed" is removed. The plugin never raised it.
+- A failed connection check now reports the slug of the site when the row names the site by its id. Before, the event had no site.
+- The "Source Value" box of the workflow step uses the platform's variable picker (the field widget `workflow-variable`).
+
 ## 2.8.2
 
 ### Changed

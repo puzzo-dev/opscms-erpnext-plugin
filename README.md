@@ -1,115 +1,73 @@
 # opscms-erpnext-plugin
 
-A self-contained **Payload CMS 3.x plugin** for secure, multi-tenant ERPNext integrations.
+Opscloud Sync for an OpsCMS platform. It connects each site to its own ERPNext.
+
+The plugin is one file. A super-admin installs it from the **Plugins** page, and updates it there. An update needs no deploy.
 
 It provides:
 
-- **ERPNext Connection Configuration** per site (multi-tenant) with encrypted credentials.
-- **Generic ERP Action Handlers** (`erp-get`, `erp-post`, `erp-patch`, `erp-delete`) registered directly into the CMS workflow engine's action registry.
-- **Workflow Step Integration** — injects a `trigger_erp` (Trigger ERP Action) block into the CMS `workflows` collection steps, with custom field components for live DocType and target field selection.
-- **Dead-Letter Queue** (`erpnext-dead-letters` collection) for permanently failed ERPNext requests.
-- **Anonymous File Upload** endpoint for form attachments (e.g., resumes) with file-type and origin validation.
-- **Secure ERPNext Proxy Endpoints** (`/api/erpnext-proxy/...`) with rate-limiting, origin validation, and cross-tenant data isolation.
-- **Inbound Sync Rules** (`erpnext-sync-rules` collection) to map ERPNext DocTypes into Payload collections.
-- **Inbound Webhook Receiver** (`/api/erpnext-sync`) with HMAC-SHA256 signature verification for ERPNext → Payload sync.
-- **Webhook Signature Verification** helper for validating incoming ERPNext/Frappe notifications.
-- **Converted Lead signal** — when ERPNext makes a Customer from a Lead, the plugin raises the host's `erpnext.lead.converted` event with the Lead's email addresses and phone numbers. OpsCMS reports it to the site's Google Analytics. See [Converted Leads](#converted-leads).
-- **Outbound address guard** — every request to ERPNext goes to an address judged public at the moment of connecting.
+- **A connection to ERPNext** for each site. The keys are saved under the site's own key.
+- **Connect via OAuth.** A person signs in to ERPNext once, and the plugin makes the OAuth Client and saves the tokens.
+- **Inbound sync rules.** ERPNext sends a change to `/api/erpnext-sync`, and a rule says how the record becomes a row of a collection.
+- **A workflow step**, "Trigger ERP Action" (`trigger_erp`). It reads, creates, updates and deletes a document, or adds a note to one.
+- **A dead letter list** for forwards to ERPNext that failed, and an endpoint to try them again.
+- **A converted Lead signal.** When ERPNext makes a Customer from a Lead, the plugin raises the event `erpnext.lead.converted`.
+- **Capabilities** (`erp.*`) that the platform and other plugins ask for. The shop uses them for the connection and the currency of the company.
+
+The plugin calls only the ERPNext of each site. Every address is judged by the platform at the moment of connecting.
 
 > [!NOTE]
-> Form-submission-to-ERPNext forwarding is handled by the host application's general **Workflows** collection (e.g., triggered on `collection_change` for `form-submissions`) rather than a dedicated parallel engine.
+> Form submissions reach ERPNext through the site's **Workflows**, with the step "Trigger ERP Action". The plugin has no forwarder of its own.
 
 ---
 
 ## Table of Contents
 
-- [Installation](#installation)
-- [Quick Start](#quick-start)
+- [Install](#install)
+- [Set up a site](#set-up-a-site)
 - [ERPNext OAuth2 Connect](#erpnext-oauth2-connect)
-- [Configuration](#configuration)
-- [ERPNext Workflow Steps](#erpnext-workflow-steps)
 - [Inbound Sync Rules](#inbound-sync-rules)
+- [Workflow step](#workflow-step)
 - [Converted Leads](#converted-leads)
-- [Security & Access Control](#security--access-control)
-- [Dead-Letter Queue](#dead-letter-queue)
+- [Security](#security)
+- [Dead letters](#dead-letters)
 - [Endpoints](#endpoints)
-- [Architecture](#architecture)
+- [What the plugin offers](#what-the-plugin-offers)
+- [Develop](#develop)
 - [License](#license)
 
 ---
 
-## Installation
-
-```bash
-npm install opscms-erpnext-plugin
-# or
-pnpm add opscms-erpnext-plugin
-```
-
-`prepublishOnly` builds `dist/` before `npm publish` uploads the tarball. Version history is in `CHANGELOG.md`.
-
-### In OpsCMS
-
-This is a classic plugin: the platform's own migrations make its tables (`erpnext_config`, `erpnext_sync_rules`, `erpnext_dead_letters`). A new field or admin component needs a platform release, not only a new package.
-
-To put a new version on production:
+## Install
 
 1. Publish the package (`npm publish`).
-2. In `payload-cms/package.json`, set `opscms-erpnext-plugin` to the new version.
-3. Run `pnpm install --lockfile-only`, then `pnpm install --frozen-lockfile`.
-4. When a field changes, write and register a platform migration.
-5. Deploy the platform.
+2. In the admin, open **Plugins → Install & update plugins**.
+3. Install `opscms-erpnext-plugin`, or update it.
+4. Switch the plugin on for each site that uses ERPNext.
 
-In development, a super-admin can also update it from the admin (**Plugins → Install & update plugins → Platform plugins**). This needs `PLUGIN_RUNTIME_INSTALL=true`. The platform runs the new copy only when it asks for exactly the same tables and admin screens as the built-in copy. The admin update does not work in the production image.
+The plugin makes its tables when it is installed (`erpnext_config`, `erpnext_sync_rules`, `erpnext_dead_letters` and the tables of the workflow step). A database that has the tables already keeps them. The version history is in `CHANGELOG.md`.
+
+The plugin needs a platform that installs plugin bundles (opscms-sdk 0.2.0).
 
 ---
 
-## Quick Start
+## Set up a site
 
-### 1. Add the plugin to `payload.config.ts`
+1. Open **Opscloud Sync → Erpnext Configs** and make a connection.
+2. Choose the site and type the ERPNext address. Use HTTPS.
+3. Type an API key and secret, or use the **Connect** panel (see below).
+4. Choose the company. The list holds the companies ERPNext named when the connection was saved.
+5. Tick **Active** and save.
 
-Import and register `erpnextPlugin`, passing the host application's action registry to enable workflow execution:
+The read-only **Webhook address** is the address for ERPNext's webhooks: `<server address>/api/erpnext-sync?site=<slug>`. Sign the webhooks with the webhook secret of the connection.
 
-```typescript
-import { buildConfig } from 'payload'
-import { erpnextPlugin } from 'opscms-erpnext-plugin'
-import { actionRegistry } from './lib/actionRegistry' // your host application's registry
-
-export default buildConfig({
-  // ... your config
-  plugins: [
-    erpnextPlugin({
-      registry: actionRegistry,
-    }),
-  ],
-})
-```
-
-### 2. Create an `ERPNext Config` in the Payload Admin
-
-Go to **Opscloud Sync → Erpnext Configs**:
-
-- Select the site/tenant.
-- Enter the ERPNext URL (HTTPS only).
-- Either enter API Key and Secret manually, **or** enter the ERPNext username/password of an account with permission to create OAuth Clients and click **Connect** — see [ERPNext OAuth2 Connect](#erpnext-oauth2-connect) below. Both populate the same underlying credentials; pick whichever suits a given site.
-- Companies are fetched automatically once credentials are in place (manual or OAuth) — no separate "fetch companies" step.
-- Mark as Active and Save.
-- The read-only **Webhook address** is the address to give ERPNext's webhooks: `<PAYLOAD_PUBLIC_SERVER_URL>/api/erpnext-sync?site=<slug>`. Sign them with the connection's webhook secret.
-
-### 3. Build a Workflow Step
-
-Go to **Settings → Workflows**:
-
-- Create or edit a workflow.
-- In **Steps**, add a **Trigger ERP Action** (`trigger_erp`) block.
-- Select the DocType and Action (e.g., `POST` to create, `GET` to search).
-- Map fields from the CMS document context using `{{doc.fieldName}}` variables.
+A site has one connection.
 
 ---
 
 ## ERPNext OAuth2 Connect
 
-Two ways to authenticate an `ERPNext Config`, fully interchangeable — pick whichever suits a given site. Both populate the credentials `getCredentials()`/`authHeaders()` use, so nothing downstream (the proxy endpoints, workflow ERP actions) needs to know which was used.
+Two ways to authenticate an `ERPNext Config`, fully interchangeable — pick whichever suits a given site. Both populate the credentials `getCredentials()`/`authHeaders()` use, so nothing downstream (the sync, workflow ERP actions) needs to know which was used.
 
 ### Option A — Manual API Key/Secret
 
@@ -134,78 +92,6 @@ Manual API Key/Secret fields are not required (and are not cleared) once a confi
 A `state` param exists to protect OAuth flows that redirect the browser out to a third-party authorization server and back — it's what lets the app verify, statelessly, that the request completing the round trip is the same one that started it. ERPNext's auto-connect has no such round trip to protect: it's a single same-origin `POST /api/erpnext-oauth/auto-connect`, and the browser never leaves the Payload admin. It's protected instead by: requiring an authenticated `admin`/`super-admin` Payload session (`isAdminOrAbove`), and a per-IP rate limit (5 attempts per 60 seconds) against credential-stuffing the ERPNext login step.
 
 ---
-
-## Configuration
-
-### Plugin Options
-
-```typescript
-import { buildConfig } from 'payload'
-import { erpnextPlugin } from 'opscms-erpnext-plugin'
-import { actionRegistry, emitSystemEvent, systemEvents, isInternalAuth } from './lib/host' // your host app
-
-export default buildConfig({
-  // ... your config
-  plugins: [
-    erpnextPlugin({
-      registry: actionRegistry, // required for workflow ERP actions
-      host: {
-        emitSystemEvent,        // optional: enables ERPNext connection monitoring
-        systemEvents,           // optional: { ERPNEXT_CONNECTION_FAILED, ERPNEXT_CONNECTION_RESTORED }
-        isInternalAuth,         // optional: enables /api/erpnext/link-customer
-        siteCollectionsMap,     // optional: enables global/local grouping in the Sync Rules collection picker
-        credentials,            // optional: { encrypt(payload, site, plaintext), decrypt(stored) } — per-site keys
-      },
-      enableAnonymousUpload: true, // optional, defaults to true
-    }),
-  ],
-})
-```
-
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `registry` | `ActionRegistryRef` | `undefined` | **Required for workflow actions**. The action registry to register `erp-get`, `erp-post`, `erp-patch`, and `erp-delete` handlers. |
-| `host` | `ERPNextHostBindings` | `undefined` | Host-injected automation primitives (`emitSystemEvent`, `systemEvents`, `isInternalAuth`, `siteCollectionsMap`, `credentials`). With `credentials`, each site's ERP keys and OAuth tokens are encrypted under that site's own key. Without it, the plugin uses `ERPNEXT_ENCRYPTION_KEY`. `emitSystemEvent` also carries the [converted Lead](#converted-leads) event. Keeps the plugin free of circular imports into the CMS — see [Inbound Sync Rules](#inbound-sync-rules) for what `siteCollectionsMap` does. |
-| `enableAnonymousUpload` | `boolean` | `true` | Registers `/api/anonymous-upload` for form file attachments. |
-
-### Environment Variables
-
-| Variable | Required | Description |
-|----------|----------|-------------|
-| `ERPNEXT_ENCRYPTION_KEY` | **Required** unless the host passes `credentials` | 32-byte hex AES-256-GCM key for encrypting credentials at rest. Generate with `openssl rand -hex 32`. |
-| `INTERNAL_API_SECRET` | **Recommended** | Shared secret for `isInternalAuth` checks (e.g. `/api/erpnext/link-customer`). Verified with constant-time comparison. |
-| `ERPNEXT_PROXY_KEY` | **Recommended** | Shared secret for server-to-server proxy access (`x-internal-key` header). Verified with constant-time comparison. |
-| `ERPNEXT_PROXY_REQUIRE_CAPTCHA` | Optional | Set to `true` to require a reCAPTCHA token on public write operations (`/api/erpnext-proxy/submit`). |
-| `REDIS_URL` | Optional | Enables Redis-backed rate limiting. Recommended for horizontal scaling. |
-| `TRUSTED_ORIGINS` | Optional | Comma-separated list of origins allowed for proxy and anonymous upload endpoints. |
-| `CORS_ORIGINS` | Optional | Fallback origin allow-list for proxy and anonymous upload endpoints. |
-| `PAYLOAD_PUBLIC_SERVER_URL` | Recommended | The CMS public URL; used as a trusted origin for anonymous uploads, and as the `redirect_uri` registered on each auto-created ERPNext OAuth Client. That URI is never actually hit by a browser (see [ERPNext OAuth2 Connect](#erpnext-oauth2-connect) — the whole exchange happens server-side), it just has to match what ERPNext's OAuth2 provider has on file for the request to be accepted. |
-| `NEXT_PUBLIC_PAYLOAD_URL` | Optional | Fallback public URL for anonymous upload origin checks. |
-| `TRUSTED_PROXY_COUNT` | Optional | Number of trusted proxies in front of the app, used for accurate IP extraction. |
-| `ERPNEXT_ALLOW_PRIVATE_URLS` | Development only | Set to `true` to let the plugin call an ERPNext on a private address (for example a local Docker ERPNext). Never honoured when `NODE_ENV` is `production`. |
-| `ALLOW_PLAINTEXT_ERPNEXT_CREDS` | Optional | Dangerous opt-out: allows storing ERPNext credentials without encryption when no `ERPNEXT_ENCRYPTION_KEY` is set. Not recommended for production. |
-
----
-
-## ERPNext Workflow Steps
-
-The plugin automatically extends the host's `workflows` collection steps with the **Trigger ERP Action** (`trigger_erp`) block.
-
-### Step Fields
-
-| Field | Description |
-|-------|-------------|
-| **DocType** | ERPNext DocType (fetched live using a custom `ERPNextDocTypeSelect` component — paginated, with a "Load more" row inside the dropdown itself for ERPNext instances with more DocTypes than fit in one batch; scrolling to the bottom of the list also loads the next page automatically). |
-| **Action** | `Read / Search (GET)`, `Create (POST)`, `Update (PUT)`, or `Delete (DELETE)`. |
-| **Result Key** | The namespace prefix for output variables (e.g. `erp` → `{{erp_name}}`, `{{erp_result}}`). Prevents overwriting earlier step contexts. |
-| **Field Mappings** | Map target fields to source values. The target field input uses `ERPNextTargetFieldSelect` to display fields fetched dynamically from the selected DocType. |
-
-### Field Mapping Rules
-
-* **For GET Actions**: Map source expressions into `filters` and `fields` target keys. E.g.
-  * `filters` → `[["phone", "=", "{{doc.phone}}"]]`
-  * `fields` → `["name", "customer_name", "status"]`
-* **For POST/PUT Actions**: Map target ERPNext field names to values or variables (e.g. `customer_name` → `{{doc.fullName}}`).
 
 ---
 
@@ -288,6 +174,28 @@ Use the **`/api/erpnext-sync?site=<site-slug>`** endpoint as the webhook target 
 
 ---
 
+## Workflow step
+
+The plugin adds the step **Trigger ERP Action** (`trigger_erp`) to the workflow form.
+
+| Field | Meaning |
+|-------|---------|
+| **DocType** | The ERPNext DocType. The list is read from the ERPNext of the site, a page at a time, and can be searched. |
+| **Action** | `Read / Search (GET)`, `Create (POST)`, `Update (PUT)` or `Delete (DELETE)`. |
+| **Result Key** | The prefix of the values the step makes (`erp` gives `{{erp_name}}` and `{{erp_result}}`). Use a different prefix for each step. |
+| **Field Mappings** | The ERPNext field and the value to put in it. The field list comes from the DocType. The value is a field of the document, a variable of an earlier step, or typed text. |
+| **Unique by** | For Create. The ERPNext field that finds an existing record first, so a repeated run makes no second record. |
+
+### Field mapping rules
+
+- **GET**: use `filters` and `fields` as the field names. For example, `filters` is `[["phone", "=", "{{doc.phone}}"]]` and `fields` is `["name", "customer_name", "status"]`.
+- **POST and PUT**: use the ERPNext field name and a value or variable. For example, `customer_name` is `{{doc.fullName}}`.
+- **Add a note**: a PUT step with the rows `doc_name` (the document) and `add_note` (the text) adds one row to the Notes table of the document. The text is plain text. It is escaped, and its line breaks stay. A repeat of the same run, within ten minutes, adds no second note.
+
+---
+
+---
+
 ## Converted Leads
 
 OpsCMS reports a converted ERPNext Lead to the site's Google Analytics (`close_convert_lead`). This plugin hears the conversion and raises the event. It needs no sync rule.
@@ -307,79 +215,73 @@ Add one webhook per site in ERPNext:
 
 OpsCMS has a script that makes this webhook for each site with an active connection: `payload-cms/src/scripts/ensure-erp-lead-conversion-webhooks.ts check|apply [site-slug ...]`.
 
-When a delivery names a Lead, the plugin reads the Lead from ERPNext and raises `erpnext.lead.converted` through `host.emitSystemEvent`, with the Lead's email addresses and phone numbers. A Lead set to Converted by hand is heard too, when a Lead webhook (On Update) also posts to the address. The host reports a person once, so a second delivery does no harm.
-
-## Security & Access Control
-
-- **HTTPS in Production**: The proxy and fetch endpoints refuse to forward credentials or request payloads to non-HTTPS ERPNext URLs when `NODE_ENV === 'production'`. Plain HTTP is allowed only in development.
-- **Credential Encryption**: Secrets and keys are encrypted using AES-256-GCM before writing to the database. They are only decrypted in memory during execution. Set `ERPNEXT_ENCRYPTION_KEY` to a 32-byte hex key.
-- **Constant-Time Secret Comparison**: Internal secrets (`INTERNAL_API_SECRET`, `ERPNEXT_PROXY_KEY`) are compared with `timingSafeEqual` to prevent timing-oracle attacks.
-- **Cross-Tenant Isolation**: In multi-tenant environments, the proxy restricts list fetches and single resource requests to the `company` configured on the tenant's active `ERPNext Config`. Admin endpoints such as `/api/erpnext-doctypes`, `/api/erpnext-doctype-fields`, and `/api/erpnext-config/fetch-companies` further restrict non-super-admins to their assigned `site`.
-- **Doctype Whitelisting**: Frontend clients accessing the proxy can only query whitelisted, non-sensitive doctypes (e.g., `Job Opening`, `Blog Category`).
-- **Origin Validation**: Proxy and anonymous upload endpoints reject browser requests unless the origin matches a domain registered in the `sites` collection or configured in `TRUSTED_ORIGINS` / `CORS_ORIGINS`.
-- **Rate Limiting**: Public endpoints are rate-limited per IP using Redis when `REDIS_URL` is set, with an in-memory fallback.
-- **Least-Privilege Access Control**: Collection access helpers (`siteScopedRead`, `siteScopedCreate`, `siteScopedUpdate`, `siteScopedDelete`) ensure documents can only be read, created, updated, or deleted within the user's site unless the user is a super-admin.
+When a delivery names a Lead, the plugin reads the Lead from ERPNext and raises `erpnext.lead.converted` through the platform, with the Lead's email addresses and phone numbers. A Lead set to Converted by hand is heard too, when a Lead webhook (On Update) also posts to the address. The host reports a person once, so a second delivery does no harm.
 
 ---
 
-## Dead-Letter Queue
+## Security
 
-Failed ERPNext calls from workflows are written to the `erpnext-dead-letters` collection:
+- **HTTPS in production.** The plugin refuses an `http` address when `NODE_ENV` is `production`.
+- **Addresses.** The platform refuses private, loopback and link-local addresses, and judges the address at the moment of connecting.
+- **Keys at rest.** The API key, the secret, the OAuth tokens and the webhook secret are encrypted under the key of the site.
+- **Webhooks.** `/api/erpnext-sync` checks the HMAC-SHA256 signature of the body. It refuses a body that is too large.
+- **Sites apart.** A person reaches only the connections, rules and lists of the sites they may reach. The collection picker of a rule shows only the collections in the person's own menu.
+- **Roles.** Only a `super-admin` or an `admin` uses the lists and the Connect panel. The Connect button allows five requests a minute.
+- **Rules.** A sync rule refuses to write into accounts, into collections that have no site, and into the collections of Payload.
+- **Workflows.** The three collections of the plugin are closed to workflows.
 
-- **Original Context**: Submission ID, site, URL, DocType, and the request payload.
-- **Diagnostics**: Error category (validation, connection, timeout), details, HTTP status code, retry count, and workflow correlation ID.
-- **Recovery**: Administrators can review, debug, and trigger manual retries via the **Retry Dead Letters** endpoint.
+---
+
+## Dead letters
+
+A forward to ERPNext that failed for good is kept in `erpnext-dead-letters`. It holds the site, the address, the DocType, the request, the error and its kind, the HTTP status, and the number of retries.
+
+An admin tries the letters again with `POST /api/retry-dead-letters`. A site's admin must name a site with `?site=<slug>`.
 
 ---
 
 ## Endpoints
 
-All admin endpoints require `super-admin` or `admin` authentication.
+| Method | Path | Meaning |
+|--------|------|---------|
+| `POST` | `/api/erpnext-sync?site=<slug>` | The webhook from ERPNext. It checks `X-Frappe-Webhook-Signature` (base64) or `X-ERPNext-Signature` (hex). Then it applies each active sync rule for the DocType. |
+| `POST` | `/api/retry-dead-letters` | Tries the dead letters again. Admins only. |
+| `POST` | `/api/erpnext/link-customer/:id` | Internal. It asks the shop to save the ERPNext Customer id on a customer. It answers 404 when no shop is installed. |
 
-| Method | Path | Description |
-|--------|------|-------------|
-| `POST` | `/api/erpnext-proxy/submit` | Proxies creation of whitelisted DocTypes (e.g. Leads) from frontends. |
-| `GET`  | `/api/erpnext-proxy/resource` | Proxies reading/filtering of whitelisted DocTypes. |
-| `GET`  | `/api/erpnext-proxy/health` | Verifies ERPNext API credentials and connection. |
-| `POST` | `/api/erpnext-proxy/upload` | Proxies file uploads to ERPNext. |
-| `POST` | `/api/erpnext-config/fetch-companies` | Live dropdown population: fetches ERPNext Company list. |
-| `GET`  | `/api/erpnext-doctypes` | Live dropdown population: fetches ERPNext DocType list, paginated (`limitStart` query param; response includes `hasMore`/`nextLimitStart`) so instances with more DocTypes than a single batch aren't silently truncated. |
-| `GET`  | `/api/erpnext-doctype-fields` | Live dropdown population: fetches fields for a selected DocType, by reading the DocType document's own `fields` child table — not a direct `DocField` list query, which most ERPNext API roles don't have permission to read. |
-| `GET`  | `/api/cms-collections?siteId=<id>` | Lists writable Payload CMS collections (admin). With `siteId`, response is grouped into local (this site) vs. global (shared) collections using `siteCollectionsMap` — see [Inbound Sync Rules](#inbound-sync-rules). Without it, falls back to an ungrouped list. |
-| `GET`  | `/api/cms-collection-fields` | Lists fields for a Payload CMS collection (admin). |
-| `GET`  | `/api/erpnext-customer-groups?siteId=<id>` | Live dropdown population: fetches ERPNext Customer Group list for the Customer-Group Promotion field on Sync Rules. |
-| `POST` | `/api/erpnext/retry-dead-letters` | Retries dead-letter queue items. |
-| `POST` | `/api/anonymous-upload` | Anonymous file upload to Payload Media. |
-| `POST` | `/api/erpnext-sync?site=<site-slug>` | Inbound ERPNext/Frappe webhook receiver — verifies the HMAC-SHA256 signature against `webhookSecret` (`X-Frappe-Webhook-Signature` in base64, as ERPNext 15 sends it, or the older `X-ERPNext-Signature` in hex), then applies every active `erpnext-sync-rules` row matching the incoming DocType (a site can sync multiple DocTypes to multiple collections; see [Inbound Sync Rules](#inbound-sync-rules)). |
-| `POST` | `/api/erpnext/link-customer/:id` | Internal-only link between Payload customer and ERPNext Customer. |
-| `POST` | `/api/erpnext-oauth/auto-connect` | Login-based OAuth auto-connect — see [ERPNext OAuth2 Connect](#erpnext-oauth2-connect). Admin-only, rate-limited (5/min/IP). |
+The lists, the Connect panel and the Connect button are actions of the plugin. The platform draws them and checks the role and the site before each call.
 
 ---
 
-## Architecture
+## What the plugin offers
 
+The platform and other plugins ask for these as capabilities. The types are in `opscms-erpnext-plugin/capabilities`.
+
+| Name | Meaning |
+|------|---------|
+| `erp.connectionOn` | Whether a site has a connection that is switched on. |
+| `erp.companyCurrency` | The company of the connection and its currency. |
+| `erp.getCredentials` | The credentials of a site, with the secrets readable. |
+| `erp.authHeaders` | The headers for a request to ERPNext. |
+| `erp.upsertRecord`, `erp.deleteRecord`, `erp.backfillRule` | The sync of one record, of one deletion, and of every record of a rule. |
+| `erp.fetchFields`, `erp.upsertKeyMapping` | What a rule reads from ERPNext, and which row is its key. |
+| `erp.verifyWebhookSignature` | The check of a webhook signature. |
+
+The plugin also asks for `commerce.linkErpCustomer`, when a shop is installed.
+
+---
+
+## Develop
+
+```bash
+npm install
+npm run typecheck
+npm test
+npm run build
 ```
-                 Workflow Trigger (e.g. collection change)
-                                   │
-                                   ▼
-                       Action Registry Lookup
-                                   │
-                        ┌──────────┴──────────┐
-                        ▼                     ▼
-                 Action Executed       Action Fails (Transient)
-                 (API Call Ok)                │
-                        │                     ▼
-                        │             Enqueue retry job
-                        │                     │
-                        │            ┌────────┴────────┐
-                        │            ▼                 ▼
-                        │       Retry Ok          Exhausted (All retries fail)
-                        │            │                 │
-                        ▼            ▼                 ▼
-                 ┌──────────────────────┐     ┌──────────────────────┐
-                 │  Execution Completed │     │  Write to Dead Letter│
-                 └──────────────────────┘     └──────────────────────┘
-```
+
+`npm run build` writes `dist/plugin.js`, the file the platform installs, and the types of the capabilities. The plugin builds and tests with `opscms-sdk` alone. The tests use a stand-in for the platform (`tests/support/fakePlatform.ts`).
+
+Set `ERPNEXT_ALLOW_PRIVATE_URLS=true` to point the plugin at an ERPNext on your own machine. The plugin ignores it in production.
 
 ---
 
