@@ -1,7 +1,7 @@
 import type { Endpoint, CollectionSlug } from 'payload'
 import { getUserOrgId, getUserSiteId, type UserWithRole } from '../types'
 import { getCredentials, authHeaders } from './erpnextProxy'
-import { erpFetch } from '../utils/erpFetch'
+import { erpFetch } from '../utils/network'
 
 /**
  * POST /api/retry-dead-letters

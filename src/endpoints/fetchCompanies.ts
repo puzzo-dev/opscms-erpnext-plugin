@@ -4,7 +4,7 @@ import { type UserWithRole, type ERPNextCompany } from '../types';
 import { userMayAccessSite } from '../access/roles';
 import { getCredentials, authHeaders } from './erpnextProxy';
 import type { ERPNextCredentials } from '../types';
-import { erpFetch } from '../utils/erpFetch'
+import { erpFetch } from '../utils/network'
 
 /**
  * POST /api/erpnext-config/fetch-companies

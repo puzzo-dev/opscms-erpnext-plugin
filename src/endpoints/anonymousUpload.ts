@@ -1,6 +1,6 @@
 import type { Endpoint, CollectionSlug } from 'payload'
 import { timingSafeEqual } from 'node:crypto'
-import { checkRateLimit, getClientIp } from '../utils/rateLimit';
+import { checkRateLimit, getVisitorKey } from '../utils/rateLimit';
 
 /** Normalize an origin to `protocol://hostname:port`, omitting default ports. */
 function normalizeOrigin(origin: string): string | null {
@@ -123,7 +123,7 @@ export const anonymousUploadEndpoint: Endpoint = {
     const logger = payload.logger
 
     // Rate limit: 5 uploads per IP per minute
-    const ip = getClientIp(req)
+    const ip = getVisitorKey(req)
     const rateLimit = await checkRateLimit(`anonymous-upload:${ip}`, 5, 60 * 1000)
     if (!rateLimit.allowed) {
         return Response.json({ error: 'Rate limit exceeded. Please try again later.' }, { status: 429 })

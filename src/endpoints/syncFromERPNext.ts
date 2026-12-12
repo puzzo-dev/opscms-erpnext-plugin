@@ -4,7 +4,7 @@ import { convertedLeadContact, convertedLeadName, raiseLeadConverted } from '../
 import { verifyERPNextWebhookSignature } from '../utils/webhookSignature'
 import { findRulesForDoctype, upsertErpRecord, deleteErpRecord, resolveSiteId } from '../sync/runSyncRule'
 import { getCredentials } from './erpnextProxy'
-import { validateErpUrl } from '../utils/ssrfGuard'
+import { validateErpUrl } from '../utils/network'
 
 /**
  * POST /api/erpnext-sync?site=<slug>

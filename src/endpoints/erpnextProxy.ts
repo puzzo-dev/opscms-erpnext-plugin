@@ -1,11 +1,10 @@
 import type { Endpoint, PayloadRequest, CollectionSlug } from 'payload'
 import { timingSafeEqual } from 'node:crypto'
-import { checkRateLimit, getClientIp } from '../utils/rateLimit';
+import { checkRateLimit, getVisitorKey } from '../utils/rateLimit';
 import type { ERPNextCredentials } from '../types';
-import { decryptCredential } from '../utils/erpnextCrypto';
-import { isSafeErpHost } from '../utils/ssrfGuard';
+import { decryptCredential } from '../utils/credentials';
+import { erpFetch, isSafeErpHost } from '../utils/network'
 import { refreshOAuthToken } from './erpnextOAuth';
-import { erpFetch } from '../utils/erpFetch'
 
 /**
  * ERPNext Proxy Endpoints
@@ -351,7 +350,7 @@ async function enforcePublicWriteGuards(
 ): Promise<Response | null> {
     if (accessLevel !== 'public') return null
 
-    const ip = getClientIp(req)
+    const ip = getVisitorKey(req)
     const strict = await checkRateLimit(`erpnext-proxy-write:${ip}`, PUBLIC_WRITE_RATE_LIMIT_MAX, PUBLIC_WRITE_RATE_LIMIT_WINDOW_MS)
     if (!strict.allowed) {
         return Response.json(
@@ -512,7 +511,7 @@ function enforceSiteBinding(accessLevel: 'internal' | 'admin' | 'public', truste
 }
 
 async function applyProxyRateLimit(req: PayloadRequest): Promise<Response | null> {
-    const ip = getClientIp(req)
+    const ip = getVisitorKey(req)
     const result = await checkRateLimit(`erpnext-proxy:${ip}`, ERPNEXT_RATE_LIMIT_MAX, ERPNEXT_RATE_LIMIT_WINDOW_MS)
     if (!result.allowed) {
         return Response.json(

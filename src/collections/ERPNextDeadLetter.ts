@@ -1,5 +1,5 @@
 import type { CollectionConfig } from 'payload'
-import { siteScopedRead, superAdminOnly } from '../access/roles';
+import { access } from 'opscms-sdk'
 
 /**
  * ERPNext Dead Letter Queue
@@ -16,10 +16,10 @@ export const ERPNextDeadLetter: CollectionConfig = {
         description: 'Failed ERPNext forwards awaiting retry or manual resolution',
     },
     access: {
-        read: siteScopedRead(),
-        create: superAdminOnly,
-        update: superAdminOnly,
-        delete: superAdminOnly,
+        read: access.siteScopedRead(),
+        create: access.superAdminOnly,
+        update: access.superAdminOnly,
+        delete: access.superAdminOnly,
     },
     fields: [
         {

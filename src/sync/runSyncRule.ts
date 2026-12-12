@@ -30,7 +30,7 @@ export {
     type ERPNextSyncRule,
     type MappingTransform,
 } from './transforms'
-import { erpFetch } from '../utils/erpFetch'
+import { erpFetch } from '../utils/network'
 
 /** Timeout for ancillary ERPNext API calls (status-mapped customer group promotion). */
 const CUSTOMER_PROMOTION_TIMEOUT_MS = 15000

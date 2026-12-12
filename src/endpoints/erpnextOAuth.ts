@@ -2,7 +2,7 @@ import type { Endpoint, CollectionSlug } from 'payload'
 import { randomUUID } from 'crypto'
 import { getUserSiteId, getUserOrgId, type UserWithRole } from '../types'
 import { checkRateLimit, getClientIp } from '../utils/rateLimit'
-import { erpFetch } from '../utils/erpFetch'
+import { erpFetch } from '../utils/network'
 
 /**
  * ERPNext OAuth2 "Connect via login" flow.

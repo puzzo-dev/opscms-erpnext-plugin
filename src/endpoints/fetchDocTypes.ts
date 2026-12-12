@@ -3,8 +3,7 @@ import { checkRateLimit, getClientIp } from '../utils/rateLimit';
 import { type UserWithRole } from '../types';
 import { userMayAccessSite } from '../access/roles';
 import { getCredentials, authHeaders } from './erpnextProxy';
-import { validateErpUrl } from '../utils/ssrfGuard';
-import { erpFetch } from '../utils/erpFetch'
+import { erpFetch, validateErpUrl } from '../utils/network'
 
 /**
  * GET /api/erpnext-doctypes?siteId={siteId}&siteSlug={siteSlug}

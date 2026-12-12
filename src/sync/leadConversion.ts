@@ -2,7 +2,7 @@ import type { PayloadRequest } from 'payload'
 
 import { authHeaders } from '../endpoints/erpnextProxy'
 import type { EmitSystemEventFn, ERPNextCredentials } from '../types'
-import { erpFetch } from '../utils/erpFetch'
+import { erpFetch } from '../utils/network'
 import { EVENTS } from '../events'
 
 /**

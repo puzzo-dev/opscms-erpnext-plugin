@@ -1,5 +1,5 @@
 import { getCredentials, authHeaders } from '../endpoints/erpnextProxy'
-import { erpFetch } from '../utils/erpFetch'
+import { erpFetch } from '../utils/network'
 
 const MAX_RETRIES = 3
 const BASE_DELAY_MS = 1000

@@ -1,11 +1,8 @@
 import type { CollectionConfig, CollectionAfterChangeHook, CollectionSlug } from 'payload'
-import {
-    ownerSiteFilter, pinnedOwnerOrganization, siteScopedCreate, siteScopedDelete, siteScopedRead, siteScopedUpdate,
-} from '../access/roles'
-import { organizationField } from '../fields/organizationField'
+import { access } from 'opscms-sdk'
+import { organizationField, siteField } from '../access'
 import { getCredentials } from '../endpoints/erpnextProxy'
-import { validateErpUrl } from '../utils/ssrfGuard'
-import { getUserSiteId, type UserWithRole } from '../types'
+import { validateErpUrl } from '../utils/network'
 import { backfillSyncRule, type ERPNextSyncRule } from '../sync/runSyncRule'
 
 const SYNC_RULES_SLUG = 'erpnext-sync-rules' as unknown as CollectionSlug
@@ -109,10 +106,10 @@ export const ERPNextSyncRules: CollectionConfig = {
         description: 'Map ERPNext DocTypes to Payload collections. Inbound sync is driven entirely by these rules.',
     },
     access: {
-        read: siteScopedRead(),
-        create: siteScopedCreate(),
-        update: siteScopedUpdate(),
-        delete: siteScopedDelete(),
+        read: access.siteScopedRead(),
+        create: access.siteScopedCreate,
+        update: access.siteScopedUpdate(),
+        delete: access.siteScopedDelete(),
     },
     hooks: {
         afterChange: [backfillOnSaveHook],
@@ -127,22 +124,7 @@ export const ERPNextSyncRules: CollectionConfig = {
         {
             type: 'row',
             fields: [
-                {
-                    name: 'site',
-                    type: 'relationship',
-                    relationTo: 'sites',
-                    required: true,
-                    filterOptions: ({ user, data }) =>
-                        ownerSiteFilter(user, (data as { organization?: unknown } | undefined)?.organization),
-                    hooks: {
-                        beforeValidate: [({ req, value }) => {
-                            const account = req.user as unknown as UserWithRole | undefined
-                            if (!account || account.role === 'super-admin') return value
-                            return getUserSiteId(account) ?? value
-                        }],
-                    },
-                    admin: { description: 'The site this rule belongs to.', width: '70%' },
-                },
+                siteField('The site this rule belongs to.'),
                 {
                     name: 'isActive',
                     type: 'checkbox',
@@ -151,11 +133,7 @@ export const ERPNextSyncRules: CollectionConfig = {
                 },
             ],
         },
-        organizationField({
-            hooks: {
-                beforeValidate: [({ req, value }) => pinnedOwnerOrganization(req.user, value)],
-            },
-        }),
+        organizationField(),
         {
             type: 'tabs',
             tabs: [
