@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, before, beforeEach, describe, it } from 'node:test'
 
-import { getCredentials } from '../../src/endpoints/erpnextProxy.js'
+import { getCredentials } from '../../src/connection.js'
 
 /**
  * ERPNext ends an OAuth token at an exact moment. A token used up to that moment is refused with a 401, so it is renewed while it still

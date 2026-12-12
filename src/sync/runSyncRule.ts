@@ -1,7 +1,7 @@
 import { syncTargetProblem } from './target'
 import type { CollectionSlug, Payload, PayloadRequest, Where } from 'payload'
 import type { ERPNextCredentials, LogFn } from '../types'
-import { authHeaders } from '../endpoints/erpnextProxy'
+import { authHeaders } from '../connection'
 import {
     buildRelatedDocData,
     chooseMatchField,

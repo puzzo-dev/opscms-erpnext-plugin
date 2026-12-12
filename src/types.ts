@@ -133,44 +133,13 @@ export interface ERPNextCompanyOption {
     default_currency?: string
 }
 
-/**
- * Host automation primitives injected into the plugin (dependency injection).
- * These live in the CMS workflow engine; the plugin receives them via
- * `erpnextPlugin({ host: { ... } })` so it never imports back into payload-cms.
- */
+/** Raises one of the platform's system events (what workflows listen to). The platform's own is `platform().automation.emitSystemEvent`; see utils/automation.ts. */
 export type EmitSystemEventFn = (
     payload: any,
     eventName: string,
     data: Record<string, unknown>,
     req?: any,
 ) => Promise<unknown>
-
-export interface ERPNextHostBindings {
-    /** CMS system-event emitter — enables ERPNext connection monitoring. */
-    emitSystemEvent?: EmitSystemEventFn
-    /** No longer read: the plugin names its own events (events.ts). Accepted so that a platform that still passes it builds. */
-    systemEvents?: Record<string, string>
-    /** CMS internal-auth guard — enables the customer→ERPNext link endpoint. */
-    isInternalAuth?: (req: any) => boolean
-    /**
-     * Site slug -> collection slugs the host considers "local" to that site
-     * (its own admin-sidebar visibility map, typically). Enables the
-     * /cms-collections endpoint to scope the ERPNext Sync Rules "target
-     * collection" picker to the rule's own site instead of listing every
-     * collection in the system. Optional — without it the picker falls back
-     * to listing everything, ungrouped, same as before this binding existed.
-     */
-    siteCollectionsMap?: Record<string, string[]>
-    /**
-     * The host's own way of keeping credentials safe, so each site's ERP keys and OAuth tokens are encrypted under that site's own
-     * key instead of one key from this package's environment. Optional: without it the package uses `ERPNEXT_ENCRYPTION_KEY`
-     * exactly as before. `decrypt` must read both the values this package wrote itself and the host's own form.
-     */
-    credentials?: {
-        encrypt: (payload: any, site: unknown, plaintext: string) => Promise<string>
-        decrypt: (stored: string) => string
-    }
-}
 
 /**
  * Runtime collection slugs that may not yet be in generated payload-types.ts.

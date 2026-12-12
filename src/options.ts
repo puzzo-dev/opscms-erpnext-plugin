@@ -3,7 +3,7 @@ import type { CollectionSlug, Field } from 'payload'
 import { hostErrors, platform } from 'opscms-sdk'
 import type { OptionsFn } from 'opscms-sdk'
 
-import { authHeaders, getCredentials } from './endpoints/erpnextProxy'
+import { authHeaders, getCredentials } from './connection'
 import { syncTargetProblem } from './sync/target'
 import { erpFetch, validateErpUrl } from './utils/network'
 

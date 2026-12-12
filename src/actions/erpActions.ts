@@ -1,4 +1,4 @@
-import { getCredentials, authHeaders } from '../endpoints/erpnextProxy'
+import { getCredentials, authHeaders } from '../connection'
 import { erpFetch } from '../utils/network'
 
 const MAX_RETRIES = 3

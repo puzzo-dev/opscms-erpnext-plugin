@@ -1,9 +1,10 @@
 import type { Endpoint, CollectionSlug } from 'payload'
-import type { ERPNextHostBindings, ERPNextWebhookPayload } from '../types'
+import type { EmitSystemEventFn, ERPNextWebhookPayload } from '../types'
+import { platformEmit } from '../utils/automation'
 import { convertedLeadContact, convertedLeadName, raiseLeadConverted } from '../sync/leadConversion'
 import { verifyERPNextWebhookSignature } from '../utils/webhookSignature'
 import { findRulesForDoctype, upsertErpRecord, deleteErpRecord, resolveSiteId } from '../sync/runSyncRule'
-import { getCredentials } from './erpnextProxy'
+import { getCredentials } from '../connection'
 import { validateErpUrl } from '../utils/network'
 
 /**
@@ -53,8 +54,8 @@ function isDeleteEvent(event: string): boolean {
     return /trash|delete|cancel/i.test(event)
 }
 
-/** The endpoint, raising the host's events with `host` (a converted Lead); without it nothing is raised. */
-export function createSyncFromERPNextEndpoint(host?: Pick<ERPNextHostBindings, 'emitSystemEvent'>): Endpoint {
+/** The endpoint, raising the platform's events with `host` (a converted Lead); without it nothing is raised. */
+export function createSyncFromERPNextEndpoint(host?: { emitSystemEvent?: EmitSystemEventFn }): Endpoint {
     return {
     path: '/erpnext-sync',
     method: 'post',
@@ -184,5 +185,5 @@ export function createSyncFromERPNextEndpoint(host?: Pick<ERPNextHostBindings, '
     }
 }
 
-/** The endpoint without a host: syncs by the rules and raises nothing. */
-export const syncFromERPNextEndpoint: Endpoint = createSyncFromERPNextEndpoint()
+/** The endpoint, raising the platform's events. */
+export const syncFromERPNextEndpoint: Endpoint = createSyncFromERPNextEndpoint({ emitSystemEvent: platformEmit })

@@ -30,7 +30,7 @@ import { erpFetch } from '../utils/network'
  *   3. Exchange the resulting code for an access/refresh token exactly like
  *      a normal OAuth2 authorization-code flow.
  *
- * Manual API Key/Secret entry (erpnextProxy.ts's existing
+ * Manual API Key/Secret entry (connection.ts's existing
  * getCredentials()/authHeaders()) stays fully functional as an alternative;
  * this endpoint only sets authMethod + the oauth* fields.
  */
@@ -316,7 +316,7 @@ async function refusalReason(res: Response, secrets: string[]): Promise<string> 
 
 /**
  * Renew an OAuth access token using the stored refresh token.
- * Called internally by getCredentials() in erpnextProxy.ts shortly before
+ * Called internally by getCredentials() in connection.ts shortly before
  * oauthExpiresAt — callers never need to invoke this directly. Returns null
  * when it could not be renewed, and says why in the log.
  */

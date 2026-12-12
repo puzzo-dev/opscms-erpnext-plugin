@@ -1,7 +1,7 @@
 import type { CollectionConfig, CollectionAfterChangeHook, CollectionSlug } from 'payload'
 import { access } from 'opscms-sdk'
 import { organizationField, siteField } from '../access'
-import { getCredentials } from '../endpoints/erpnextProxy'
+import { getCredentials } from '../connection'
 import { validateErpUrl } from '../utils/network'
 import { backfillSyncRule, type ERPNextSyncRule } from '../sync/runSyncRule'
 

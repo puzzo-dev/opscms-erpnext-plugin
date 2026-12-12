@@ -1,6 +1,7 @@
 import type { Endpoint, CollectionSlug } from 'payload'
-import { getUserOrgId, getUserSiteId, type UserWithRole } from '../types'
-import { getCredentials, authHeaders } from './erpnextProxy'
+import { tenancy } from 'opscms-sdk'
+import type { UserWithRole } from '../types'
+import { getCredentials, authHeaders } from '../connection'
 import { erpFetch } from '../utils/network'
 
 /**
@@ -27,8 +28,8 @@ export const retryDeadLettersEndpoint: Endpoint = {
         const siteSlug = url.searchParams.get('site') ?? undefined
 
         try {
-            // Resolve an optional ?site=slug into an ID (the `site` filter was previously a
-            // documented no-op, so an admin could retry EVERY tenant's dead letters).
+            // An optional ?site=slug names a site. A site's admin reaches only the sites of their own organization (and must name one), and the platform owner any,
+            // or every site when none is named.
             let requestedSiteId: string | number | undefined
             if (siteSlug) {
                 const s = await req.payload.find({
@@ -41,33 +42,9 @@ export const retryDeadLettersEndpoint: Endpoint = {
             }
 
             const andConditions: Record<string, unknown>[] = [{ status: { equals: 'pending' } }]
-
-            // Tenant scoping: super-admins may target any/all sites; admins are confined
-            // to the sites within their own organization.
-            if (user.role !== 'super-admin') {
-                const orgId = getUserOrgId(user)
-                const ownSiteId = getUserSiteId(user)
-                let allowedSiteIds: (string | number)[] = []
-                if (ownSiteId != null) {
-                    allowedSiteIds = [ownSiteId]
-                } else if (orgId != null) {
-                    const orgSites = await req.payload.find({
-                        collection: 'sites' as unknown as CollectionSlug,
-                        where: { organization: { equals: orgId } },
-                        limit: 1000, depth: 0, overrideAccess: true, req,
-                    })
-                    allowedSiteIds = orgSites.docs.map((d) => (d as { id: string | number }).id)
-                }
-                if (allowedSiteIds.length === 0) {
-                    return Response.json({ error: 'No sites in your scope' }, { status: 403 })
-                }
-                if (requestedSiteId != null && !allowedSiteIds.some((id) => String(id) === String(requestedSiteId))) {
-                    return Response.json({ error: 'Site is outside your organization' }, { status: 403 })
-                }
-                andConditions.push({ site: { in: requestedSiteId != null ? [requestedSiteId] : allowedSiteIds } })
-            } else if (requestedSiteId != null) {
-                andConditions.push({ site: { equals: requestedSiteId } })
-            }
+            const scope = await tenancy.authorizeSite(req, requestedSiteId)
+            if (!scope.ok) return Response.json({ error: scope.error }, { status: scope.status })
+            if (scope.siteId !== null) andConditions.push({ site: { equals: scope.siteId } })
 
             const pending = await req.payload.find({
                 collection: 'erpnext-dead-letters' as unknown as CollectionSlug,

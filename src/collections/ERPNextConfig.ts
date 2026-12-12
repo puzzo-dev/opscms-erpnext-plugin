@@ -3,7 +3,7 @@ import { access } from 'opscms-sdk'
 import { adminOrAboveField, organizationField, siteField } from '../access'
 import { encryptCredentialForSite, decryptCredential } from '../utils/credentials';
 import { erpFetch, validateErpUrl } from '../utils/network'
-import { getCredentials, authHeaders } from '../endpoints/erpnextProxy';
+import { getCredentials, authHeaders } from '../connection'
 import type { ERPNextCompany } from '../types'
 
 // ── Credential encryption hooks (reused by apiKey, apiSecret, webhookSecret) ──
@@ -265,7 +265,7 @@ export const ERPNextConfig: CollectionConfig = {
                                     // the very first save of a brand-new OAuth-only config impossible:
                                     // authMethod could never be 'oauth' yet, so apiKey was always
                                     // required, so the document could never be saved, so Connect could
-                                    // never appear. getCredentials() (erpnextProxy.ts) already fails
+                                    // never appear. getCredentials() (connection.ts) already fails
                                     // closed with a clear "not configured" error at USE time if neither
                                     // manual credentials nor a completed OAuth connection exist, so
                                     // nothing needs to be enforced here at save time.
