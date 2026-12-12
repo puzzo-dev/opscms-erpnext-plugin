@@ -153,12 +153,7 @@ export const ERPNextSyncRules: CollectionConfig = {
                                     admin: {
                                         description: 'Source DocType in ERPNext (e.g. Item, Pricing Rule).',
                                         width: '50%',
-                                        components: {
-                                            Field: {
-                                                path: 'opscms-erpnext-plugin/components/ERPNextDocTypeSelect',
-                                                exportName: 'ERPNextDocTypeSelect',
-                                            },
-                                        },
+                                        custom: { widget: { widget: 'remote-select', paged: true, options: { action: 'erp-doctypes' } } },
                                     },
                                 },
                                 {
@@ -169,12 +164,7 @@ export const ERPNextSyncRules: CollectionConfig = {
                                     admin: {
                                         description: 'Destination collection in Payload (e.g. catalogue-items, insights).',
                                         width: '50%',
-                                        components: {
-                                            Field: {
-                                                path: 'opscms-erpnext-plugin/components/CmsCollectionSelect',
-                                                exportName: 'CmsCollectionSelect',
-                                            },
-                                        },
+                                        custom: { widget: { widget: 'remote-select', options: { action: 'cms-collections', params: { writable: { value: true } } } } },
                                     },
                                 },
                             ],
@@ -244,12 +234,7 @@ export const ERPNextSyncRules: CollectionConfig = {
                                             label: 'ERPNext Field',
                                             admin: {
                                                 width: '40%',
-                                                components: {
-                                                    Field: {
-                                                        path: 'opscms-erpnext-plugin/components/ERPNextTargetFieldSelect',
-                                                        exportName: 'ERPNextTargetFieldSelect',
-                                                    },
-                                                },
+                                                custom: { widget: { widget: 'remote-select', options: { action: 'erp-doctype-fields', params: { doctype: { field: 'doctype' } } } } },
                                             },
                                         },
                                         {
@@ -260,12 +245,7 @@ export const ERPNextSyncRules: CollectionConfig = {
                                             admin: {
                                                 width: '40%',
                                                 description: 'Payload field name in the target collection.',
-                                                components: {
-                                                    Field: {
-                                                        path: 'opscms-erpnext-plugin/components/CmsCollectionFieldSelect',
-                                                        exportName: 'CmsCollectionFieldSelect',
-                                                    },
-                                                },
+                                                custom: { widget: { widget: 'remote-select', options: { action: 'cms-collection-fields', params: { collection: { field: 'targetCollection' } } } } },
                                             },
                                         },
                                         {
@@ -318,12 +298,7 @@ export const ERPNextSyncRules: CollectionConfig = {
                                                 width: '50%',
                                                 description: 'The collection the relationship points at (e.g. catalogue-categories).',
                                                 condition: (_data, siblingData) => siblingData?.transform === 'lookup',
-                                                components: {
-                                                    Field: {
-                                                        path: 'opscms-erpnext-plugin/components/CmsCollectionSelect',
-                                                        exportName: 'CmsCollectionSelect',
-                                                    },
-                                                },
+                                                custom: { widget: { widget: 'remote-select', options: { action: 'cms-collections' } } },
                                             },
                                         },
                                         {
@@ -333,12 +308,7 @@ export const ERPNextSyncRules: CollectionConfig = {
                                             admin: {
                                                 width: '50%',
                                                 description: 'Field in that collection compared to the ERPNext value (e.g. name). With "Link to the related document" this is optional — leave it blank to use the collection\'s own title field, and set it only when the ERPNext value lives somewhere else.',
-                                                components: {
-                                                    Field: {
-                                                        path: 'opscms-erpnext-plugin/components/CmsLookupFieldSelect',
-                                                        exportName: 'CmsLookupFieldSelect',
-                                                    },
-                                                },
+                                                custom: { widget: { widget: 'remote-select', options: { action: 'cms-collection-fields', params: { collection: { field: 'lookup_collection' }, matchable: { value: true } } } } },
                                             },
                                         },
                                     ],
@@ -364,12 +334,7 @@ export const ERPNextSyncRules: CollectionConfig = {
                                             label: 'Payload Field',
                                             admin: {
                                                 width: '50%',
-                                                components: {
-                                                    Field: {
-                                                        path: 'opscms-erpnext-plugin/components/CmsCollectionFieldSelect',
-                                                        exportName: 'CmsCollectionFieldSelect',
-                                                    },
-                                                },
+                                                custom: { widget: { widget: 'remote-select', options: { action: 'cms-collection-fields', params: { collection: { field: 'targetCollection' } } } } },
                                             },
                                         },
                                         {
@@ -404,12 +369,7 @@ export const ERPNextSyncRules: CollectionConfig = {
                             label: 'Sync Timestamp — Payload Field',
                             admin: {
                                 description: 'Payload date field stamped with the time of every successful sync, including when the record already existed and was updated (e.g. erp_last_synced_at). This is when this system last pulled the record — not ERPNext\'s own "modified" date, which you would map as a normal field. Leave blank to disable.',
-                                components: {
-                                    Field: {
-                                        path: 'opscms-erpnext-plugin/components/CmsCollectionFieldSelect',
-                                        exportName: 'CmsCollectionFieldSelect',
-                                    },
-                                },
+                                custom: { widget: { widget: 'remote-select', options: { action: 'cms-collection-fields', params: { collection: { field: 'targetCollection' } } } } },
                             },
                         },
                         {
@@ -418,12 +378,7 @@ export const ERPNextSyncRules: CollectionConfig = {
                             label: 'Status Sync — Payload Field',
                             admin: {
                                 description: 'Payload field on the target collection to write the mapped status to (e.g. erp_sync_status). Leave blank to turn off status sync for this rule — the fields below only apply once this is set.',
-                                components: {
-                                    Field: {
-                                        path: 'opscms-erpnext-plugin/components/CmsCollectionFieldSelect',
-                                        exportName: 'CmsCollectionFieldSelect',
-                                    },
-                                },
+                                custom: { widget: { widget: 'remote-select', options: { action: 'cms-collection-fields', params: { collection: { field: 'targetCollection' } } } } },
                             },
                         },
                         {
@@ -470,12 +425,7 @@ export const ERPNextSyncRules: CollectionConfig = {
                                                 width: '33%',
                                                 description: 'Optional. Leave blank for no promotion on this status.',
                                                 condition: (data) => Boolean((data as Record<string, unknown>)?.customerGroupField),
-                                                components: {
-                                                    Field: {
-                                                        path: 'opscms-erpnext-plugin/components/ERPNextCustomerGroupSelect',
-                                                        exportName: 'ERPNextCustomerGroupSelect',
-                                                    },
-                                                },
+                                                custom: { widget: { widget: 'remote-select', options: { action: 'erp-customer-groups' } } },
                                             },
                                         },
                                     ],

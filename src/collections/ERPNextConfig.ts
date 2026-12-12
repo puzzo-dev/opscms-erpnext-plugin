@@ -360,12 +360,7 @@ export const ERPNextConfig: CollectionConfig = {
                             name: 'erpnextConnectPanel',
                             type: 'ui',
                             admin: {
-                                components: {
-                                    Field: {
-                                        path: 'opscms-erpnext-plugin/components/ERPNextConnectPanel',
-                                        exportName: 'ERPNextConnectPanelField',
-                                    },
-                                },
+                                custom: { widget: { widget: 'screen', screen: 'connect' } },
                             },
                         },
                         {
@@ -432,12 +427,7 @@ export const ERPNextConfig: CollectionConfig = {
                             type: 'text',
                             admin: {
                                 description: 'Company selected for this site.',
-                                components: {
-                                    Field: {
-                                        path: 'opscms-erpnext-plugin/components/CompanySelect',
-                                        exportName: 'CompanySelectField',
-                                    },
-                                },
+                                custom: { widget: { widget: 'remote-select', options: { action: 'erp-companies' } } },
                             },
                         },
                         {

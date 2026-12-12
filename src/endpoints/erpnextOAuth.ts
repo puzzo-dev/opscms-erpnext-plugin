@@ -1,7 +1,6 @@
-import type { Endpoint, CollectionSlug } from 'payload'
+import type { Endpoint, CollectionSlug, PayloadRequest } from 'payload'
 import { randomUUID } from 'crypto'
-import { getUserSiteId, getUserOrgId, type UserWithRole } from '../types'
-import { checkRateLimit, getClientIp } from '../utils/rateLimit'
+import { platform } from 'opscms-sdk'
 import { erpFetch } from '../utils/network'
 
 /**
@@ -35,36 +34,6 @@ import { erpFetch } from '../utils/network'
  * getCredentials()/authHeaders()) stays fully functional as an alternative;
  * this endpoint only sets authMethod + the oauth* fields.
  */
-
-function isAdminOrAbove(req: { user?: unknown }): boolean {
-    const role = (req.user as unknown as UserWithRole | undefined)?.role
-    return role === 'super-admin' || role === 'admin'
-}
-
-/**
- * isAdminOrAbove only checks the caller's ROLE — it never checks whether
- * their site/org actually matches the target config's tenant. Without this,
- * an admin for Tenant A could pass Tenant B's configId and this endpoint
- * would happily load and later mutate Tenant B's ERPNext connection (an
- * IDOR: cross-tenant credential hijack). super-admin bypasses this check
- * (matches every other access-control helper in the platform).
- */
-function callerOwnsConfigSite(req: { user?: unknown }, config: Record<string, unknown>): boolean {
-    const user = req.user as unknown as UserWithRole | undefined
-    if (!user) return false
-    if (user.role === 'super-admin') return true
-    const configSite = typeof config.site === 'object' && config.site !== null
-        ? (config.site as Record<string, unknown>).id
-        : config.site
-    const configOrg = typeof config.organization === 'object' && config.organization !== null
-        ? (config.organization as Record<string, unknown>).id
-        : config.organization
-    const callerSiteId = getUserSiteId(user)
-    const callerOrgId = getUserOrgId(user)
-    const siteMatches = callerSiteId != null && configSite != null && String(configSite) === String(callerSiteId)
-    const orgMatches = callerOrgId != null && configOrg != null && String(configOrg) === String(callerOrgId)
-    return siteMatches || orgMatches
-}
 
 function serverUrl(): string {
     return (process.env.PAYLOAD_PUBLIC_SERVER_URL || '').replace(/\/+$/, '')
@@ -140,220 +109,194 @@ async function exchangeCodeForToken(
     return body as { access_token: string; refresh_token?: string; expires_in?: number }
 }
 
-const AUTO_CONNECT_RATE_LIMIT_MAX = 5
-const AUTO_CONNECT_RATE_LIMIT_WINDOW_MS = 60_000
+/** What a connect answers: it worked, or why not (a status for the person and a sentence that says what to do). */
+export type ConnectResult = { ok: true } | { ok: false; status: number; error: string }
 
-// ── POST /erpnext-oauth/auto-connect ────────────────────────────────────────
-export const erpnextOAuthAutoConnectEndpoint: Endpoint = {
-    path: '/erpnext-oauth/auto-connect',
-    method: 'post',
-    handler: async (req) => {
-        if (!isAdminOrAbove(req)) return Response.json({ error: 'Forbidden' }, { status: 403 })
+const refused = (status: number, error: string): ConnectResult => ({ ok: false, status, error })
 
-        const ip = getClientIp(req)
-        const rateCheck = await checkRateLimit(
-            `erpnext-oauth-auto-connect:${ip}`,
-            AUTO_CONNECT_RATE_LIMIT_MAX,
-            AUTO_CONNECT_RATE_LIMIT_WINDOW_MS,
+/**
+ * Connect a site's ERPNext by logging in once: the OAuth Client is made in ERPNext, the grant is driven here, and the tokens are saved on the connection.
+ * The caller has been checked for the admin role by the platform (the action is registered for admins). The person's own site is checked here.
+ */
+export async function connectViaOAuth(req: PayloadRequest, input: { configId?: string | number; username?: string; password?: string }): Promise<ConnectResult> {
+    const { configId, username, password } = input
+    if (!configId || !username || !password) return refused(400, 'configId, username, and password are required')
+
+    let config: Record<string, unknown>
+    try {
+        config = await loadConfig(req.payload, String(configId))
+    } catch {
+        return refused(404, 'Config not found')
+    }
+    const configSite = typeof config.site === 'object' && config.site !== null ? (config.site as Record<string, unknown>).id : config.site
+    if (!(await platform().tenancy.userMayAccessSite(req, configSite as string | number | null | undefined))) return refused(403, 'Forbidden')
+
+    const erpnextUrl = (config.erpnextUrl as string | undefined)?.replace(/\/+$/, '')
+    if (!erpnextUrl) {
+        return refused(400, 'Set the ERPNext instance URL first.')
+    }
+    if (process.env.NODE_ENV === 'production' && !erpnextUrl.startsWith('https://')) {
+        return refused(400, 'Only HTTPS ERPNext URLs are allowed')
+    }
+
+    // ── 1. Log in ────────────────────────────────────────────────────
+    let sessionCookie: string
+    try {
+        const loginRes = await erpFetch(`${erpnextUrl}/api/method/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ usr: username, pwd: password }),
+            signal: AbortSignal.timeout(15000),
+        })
+        const cookie = extractSessionCookie(loginRes)
+        if (!loginRes.ok || !cookie) {
+            return refused(400, 'Invalid ERPNext username or password')
+        }
+        sessionCookie = cookie
+    } catch (err) {
+        req.payload.logger.error(`[ERPNextOAuth] auto-connect login failed: ${err}`)
+        return refused(502, 'Could not reach the ERPNext instance to log in')
+    }
+
+    // ── 2. Find or create the OAuth Client (idempotent by app_name) ───
+    const siteRelation = config.site as { id?: string | number } | string | number | null | undefined
+    const siteId = typeof siteRelation === 'object' && siteRelation !== null ? siteRelation.id : siteRelation
+    let siteSlug = String(siteId ?? configId)
+    try {
+        const siteDoc = siteId
+            ? await req.payload.findByID({ collection: 'sites' as unknown as CollectionSlug, id: siteId, depth: 0, overrideAccess: true })
+            : null
+        const slug = (siteDoc as unknown as { slug?: string } | null)?.slug
+        if (slug) siteSlug = slug
+    } catch {
+        // fall back to the id-based slug above
+    }
+    const appName = `IVarse Integration (${siteSlug})`
+    const redirectUri = callbackRedirectUri()
+
+    let clientId: string
+    let clientSecret: string
+    try {
+        const lookupRes = await erpFetch(
+            `${erpnextUrl}/api/resource/OAuth Client?filters=${encodeURIComponent(JSON.stringify([['app_name', '=', appName]]))}&limit_page_length=1`,
+            { headers: { Cookie: sessionCookie }, signal: AbortSignal.timeout(15000) },
         )
-        if (!rateCheck.allowed) {
-            return Response.json(
-                { error: 'Too many attempts. Try again later.' },
-                { status: 429, headers: { 'Retry-After': String(Math.ceil(rateCheck.retryAfterMs / 1000)) } },
-            )
-        }
+        if (!lookupRes.ok) throw new Error(`OAuth Client lookup failed (HTTP ${lookupRes.status})`)
+        const lookupBody = await lookupRes.json() as { data?: Array<{ name: string }> }
+        const existingName = lookupBody.data?.[0]?.name
 
-        let body: Record<string, unknown>
-        try {
-            body = await req.json!()
-        } catch {
-            return Response.json({ error: 'Invalid request body' }, { status: 400 })
-        }
-        const { configId, username, password } = body as { configId?: string; username?: string; password?: string }
-        if (!configId || !username || !password) {
-            return Response.json({ error: 'configId, username, and password are required' }, { status: 400 })
-        }
-
-        let config: Record<string, unknown>
-        try {
-            config = await loadConfig(req.payload, configId)
-        } catch {
-            return Response.json({ error: 'Config not found' }, { status: 404 })
-        }
-        if (!callerOwnsConfigSite(req, config)) {
-            return Response.json({ error: 'Forbidden' }, { status: 403 })
-        }
-
-        const erpnextUrl = (config.erpnextUrl as string | undefined)?.replace(/\/+$/, '')
-        if (!erpnextUrl) {
-            return Response.json({ error: 'Set the ERPNext instance URL first.' }, { status: 400 })
-        }
-        if (process.env.NODE_ENV === 'production' && !erpnextUrl.startsWith('https://')) {
-            return Response.json({ error: 'Only HTTPS ERPNext URLs are allowed' }, { status: 400 })
-        }
-
-        // ── 1. Log in ────────────────────────────────────────────────────
-        let sessionCookie: string
-        try {
-            const loginRes = await erpFetch(`${erpnextUrl}/api/method/login`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ usr: username, pwd: password }),
+        if (existingName) {
+            const getRes = await erpFetch(`${erpnextUrl}/api/resource/OAuth Client/${encodeURIComponent(existingName)}`, {
+                headers: { Cookie: sessionCookie },
                 signal: AbortSignal.timeout(15000),
             })
-            const cookie = extractSessionCookie(loginRes)
-            if (!loginRes.ok || !cookie) {
-                return Response.json({ error: 'Invalid ERPNext username or password' }, { status: 400 })
+            if (!getRes.ok) throw new Error(`Failed to load existing OAuth Client (HTTP ${getRes.status})`)
+            const getBody = await getRes.json() as { data?: { client_id?: string; client_secret?: string; redirect_uris?: string } }
+            if (!getBody.data?.client_id || !getBody.data?.client_secret) {
+                throw new Error('Existing OAuth Client is missing client_id/client_secret')
             }
-            sessionCookie = cookie
-        } catch (err) {
-            req.payload.logger.error(`[ERPNextOAuth] auto-connect login failed: ${err}`)
-            return Response.json({ error: 'Could not reach the ERPNext instance to log in' }, { status: 502 })
-        }
-
-        // ── 2. Find or create the OAuth Client (idempotent by app_name) ───
-        const siteRelation = config.site as { id?: string | number } | string | number | null | undefined
-        const siteId = typeof siteRelation === 'object' && siteRelation !== null ? siteRelation.id : siteRelation
-        let siteSlug = String(siteId ?? configId)
-        try {
-            const siteDoc = siteId
-                ? await req.payload.findByID({ collection: 'sites' as unknown as CollectionSlug, id: siteId, depth: 0, overrideAccess: true })
-                : null
-            const slug = (siteDoc as unknown as { slug?: string } | null)?.slug
-            if (slug) siteSlug = slug
-        } catch {
-            // fall back to the id-based slug above
-        }
-        const appName = `IVarse Integration (${siteSlug})`
-        const redirectUri = callbackRedirectUri()
-
-        let clientId: string
-        let clientSecret: string
-        try {
-            const lookupRes = await erpFetch(
-                `${erpnextUrl}/api/resource/OAuth Client?filters=${encodeURIComponent(JSON.stringify([['app_name', '=', appName]]))}&limit_page_length=1`,
-                { headers: { Cookie: sessionCookie }, signal: AbortSignal.timeout(15000) },
-            )
-            if (!lookupRes.ok) throw new Error(`OAuth Client lookup failed (HTTP ${lookupRes.status})`)
-            const lookupBody = await lookupRes.json() as { data?: Array<{ name: string }> }
-            const existingName = lookupBody.data?.[0]?.name
-
-            if (existingName) {
-                const getRes = await erpFetch(`${erpnextUrl}/api/resource/OAuth Client/${encodeURIComponent(existingName)}`, {
-                    headers: { Cookie: sessionCookie },
-                    signal: AbortSignal.timeout(15000),
-                })
-                if (!getRes.ok) throw new Error(`Failed to load existing OAuth Client (HTTP ${getRes.status})`)
-                const getBody = await getRes.json() as { data?: { client_id?: string; client_secret?: string; redirect_uris?: string } }
-                if (!getBody.data?.client_id || !getBody.data?.client_secret) {
-                    throw new Error('Existing OAuth Client is missing client_id/client_secret')
-                }
-                clientId = getBody.data.client_id
-                clientSecret = getBody.data.client_secret
-                // Keep the redirect URI current in case PAYLOAD_PUBLIC_SERVER_URL changed since this client was first created.
-                if (getBody.data.redirect_uris !== redirectUri) {
-                    await erpFetch(`${erpnextUrl}/api/resource/OAuth Client/${encodeURIComponent(existingName)}`, {
-                        method: 'PUT',
-                        headers: { Cookie: sessionCookie, 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ redirect_uris: redirectUri, default_redirect_uri: redirectUri }),
-                        signal: AbortSignal.timeout(15000),
-                    }).catch(() => { /* non-fatal — the client still works with its original redirect URI */ })
-                }
-            } else {
-                const createRes = await erpFetch(`${erpnextUrl}/api/resource/OAuth Client`, {
-                    method: 'POST',
+            clientId = getBody.data.client_id
+            clientSecret = getBody.data.client_secret
+            // Keep the redirect URI current in case PAYLOAD_PUBLIC_SERVER_URL changed since this client was first created.
+            if (getBody.data.redirect_uris !== redirectUri) {
+                await erpFetch(`${erpnextUrl}/api/resource/OAuth Client/${encodeURIComponent(existingName)}`, {
+                    method: 'PUT',
                     headers: { Cookie: sessionCookie, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        app_name: appName,
-                        scopes: 'all openid',
-                        redirect_uris: redirectUri,
-                        default_redirect_uri: redirectUri,
-                        grant_type: 'Authorization Code',
-                        response_type: 'Code',
-                        token_endpoint_auth_method: 'Client Secret Post',
-                        skip_authorization: 1,
-                    }),
+                    body: JSON.stringify({ redirect_uris: redirectUri, default_redirect_uri: redirectUri }),
                     signal: AbortSignal.timeout(15000),
-                })
-                if (!createRes.ok) {
-                    const errBody = await createRes.text().catch(() => '')
-                    throw new Error(`Failed to create OAuth Client (HTTP ${createRes.status}): ${errBody}`)
-                }
-                const createBody = await createRes.json() as { data?: { client_id?: string; client_secret?: string } }
-                if (!createBody.data?.client_id || !createBody.data?.client_secret) {
-                    throw new Error('ERPNext did not return client_id/client_secret for the new OAuth Client')
-                }
-                clientId = createBody.data.client_id
-                clientSecret = createBody.data.client_secret
+                }).catch(() => { /* non-fatal — the client still works with its original redirect URI */ })
             }
-        } catch (err) {
-            req.payload.logger.error(`[ERPNextOAuth] auto-connect OAuth Client setup failed: ${err}`)
-            return Response.json(
-                { error: `Could not set up the OAuth Client in ERPNext — the user you logged in with needs the System Manager role. (${err instanceof Error ? err.message : 'unknown error'})` },
-                { status: 502 },
-            )
-        }
-
-        // ── 3. Drive the authorization-code grant server-side ─────────────
-        // skip_authorization on the client means ERPNext auto-approves — the
-        // admin never sees a "Confirm Access" page, it all happens in this request.
-        // Because of skip_authorization, Frappe's /authorize redirects in a SINGLE
-        // hop straight to redirect_uri?code=&state= — there is no separate
-        // "approve" confirmation redirect to follow. That Location header value
-        // is only ever read here, never fetched — /erpnext-oauth/callback isn't
-        // (and doesn't need to be) a route this server actually serves.
-        let code: string
-        try {
-            const state = randomUUID()
-            const authorizeUrl = `${erpnextUrl}/api/method/frappe.integrations.oauth2.authorize?${new URLSearchParams({
-                client_id: clientId,
-                response_type: 'code',
-                redirect_uri: redirectUri,
-                state,
-            })}`
-            const finalLocation = await followRedirect(authorizeUrl, sessionCookie)
-            const finalUrl = new URL(finalLocation.startsWith('http') ? finalLocation : `${erpnextUrl}${finalLocation}`)
-            const returnedCode = finalUrl.searchParams.get('code')
-            const returnedState = finalUrl.searchParams.get('state')
-            if (!returnedCode || returnedState !== state) {
-                throw new Error('ERPNext did not return a valid authorization code')
-            }
-            code = returnedCode
-        } catch (err) {
-            req.payload.logger.error(`[ERPNextOAuth] auto-connect authorization step failed: ${err}`)
-            return Response.json({ error: `Authorization step failed: ${err instanceof Error ? err.message : 'unknown error'}` }, { status: 502 })
-        }
-
-        // ── 4. Exchange the code for tokens ────────────────────────────────
-        try {
-            const requestedAt = Date.now()
-            const tokenBody = await exchangeCodeForToken(erpnextUrl, code, redirectUri, clientId, clientSecret)
-            const expiresAt = tokenExpiry(requestedAt, tokenBody.expires_in)
-
-            await req.payload.update({
-                collection: 'erpnext-config' as unknown as CollectionSlug,
-                id: configId,
-                data: {
-                    authMethod: 'oauth',
-                    oauthClientId: clientId,
-                    oauthClientSecret: clientSecret, // encrypted by the collection's own hook, under the site's key
-                    oauthAccessToken: tokenBody.access_token,
-                    oauthRefreshToken: tokenBody.refresh_token ? tokenBody.refresh_token : undefined,
-                    oauthExpiresAt: expiresAt,
-                    connectionStatus: 'connected',
-                } as any,
-                overrideAccess: true,
-                // Deliberately NOT skipAutoFetch — a successful connect should
-                // trigger the existing background company auto-fetch, same as
-                // it does after a manual API Key/Secret save.
+        } else {
+            const createRes = await erpFetch(`${erpnextUrl}/api/resource/OAuth Client`, {
+                method: 'POST',
+                headers: { Cookie: sessionCookie, 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    app_name: appName,
+                    scopes: 'all openid',
+                    redirect_uris: redirectUri,
+                    default_redirect_uri: redirectUri,
+                    grant_type: 'Authorization Code',
+                    response_type: 'Code',
+                    token_endpoint_auth_method: 'Client Secret Post',
+                    skip_authorization: 1,
+                }),
+                signal: AbortSignal.timeout(15000),
             })
-        } catch (err) {
-            req.payload.logger.error(`[ERPNextOAuth] auto-connect token exchange failed: ${err}`)
-            return Response.json({ error: `Token exchange failed: ${err instanceof Error ? err.message : 'unknown error'}` }, { status: 502 })
+            if (!createRes.ok) {
+                const errBody = await createRes.text().catch(() => '')
+                throw new Error(`Failed to create OAuth Client (HTTP ${createRes.status}): ${errBody}`)
+            }
+            const createBody = await createRes.json() as { data?: { client_id?: string; client_secret?: string } }
+            if (!createBody.data?.client_id || !createBody.data?.client_secret) {
+                throw new Error('ERPNext did not return client_id/client_secret for the new OAuth Client')
+            }
+            clientId = createBody.data.client_id
+            clientSecret = createBody.data.client_secret
         }
+    } catch (err) {
+        req.payload.logger.error(`[ERPNextOAuth] auto-connect OAuth Client setup failed: ${err}`)
+        return refused(502, `Could not set up the OAuth Client in ERPNext — the user you logged in with needs the System Manager role. (${err instanceof Error ? err.message : 'unknown error'})`)
+    }
 
-        return Response.json({ success: true })
-    },
+    // ── 3. Drive the authorization-code grant server-side ─────────────
+    // skip_authorization on the client means ERPNext auto-approves — the
+    // admin never sees a "Confirm Access" page, it all happens in this request.
+    // Because of skip_authorization, Frappe's /authorize redirects in a SINGLE
+    // hop straight to redirect_uri?code=&state= — there is no separate
+    // "approve" confirmation redirect to follow. That Location header value
+    // is only ever read here, never fetched — /erpnext-oauth/callback isn't
+    // (and doesn't need to be) a route this server actually serves.
+    let code: string
+    try {
+        const state = randomUUID()
+        const authorizeUrl = `${erpnextUrl}/api/method/frappe.integrations.oauth2.authorize?${new URLSearchParams({
+            client_id: clientId,
+            response_type: 'code',
+            redirect_uri: redirectUri,
+            state,
+        })}`
+        const finalLocation = await followRedirect(authorizeUrl, sessionCookie)
+        const finalUrl = new URL(finalLocation.startsWith('http') ? finalLocation : `${erpnextUrl}${finalLocation}`)
+        const returnedCode = finalUrl.searchParams.get('code')
+        const returnedState = finalUrl.searchParams.get('state')
+        if (!returnedCode || returnedState !== state) {
+            throw new Error('ERPNext did not return a valid authorization code')
+        }
+        code = returnedCode
+    } catch (err) {
+        req.payload.logger.error(`[ERPNextOAuth] auto-connect authorization step failed: ${err}`)
+        return refused(502, `Authorization step failed: ${err instanceof Error ? err.message : 'unknown error'}`)
+    }
+
+    // ── 4. Exchange the code for tokens ────────────────────────────────
+    try {
+        const requestedAt = Date.now()
+        const tokenBody = await exchangeCodeForToken(erpnextUrl, code, redirectUri, clientId, clientSecret)
+        const expiresAt = tokenExpiry(requestedAt, tokenBody.expires_in)
+
+        await req.payload.update({
+            collection: 'erpnext-config' as unknown as CollectionSlug,
+            id: configId,
+            data: {
+                authMethod: 'oauth',
+                oauthClientId: clientId,
+                oauthClientSecret: clientSecret, // encrypted by the collection's own hook, under the site's key
+                oauthAccessToken: tokenBody.access_token,
+                oauthRefreshToken: tokenBody.refresh_token ? tokenBody.refresh_token : undefined,
+                oauthExpiresAt: expiresAt,
+                connectionStatus: 'connected',
+            } as any,
+            overrideAccess: true,
+            // Deliberately NOT skipAutoFetch — a successful connect should
+            // trigger the existing background company auto-fetch, same as
+            // it does after a manual API Key/Secret save.
+        })
+    } catch (err) {
+        req.payload.logger.error(`[ERPNextOAuth] auto-connect token exchange failed: ${err}`)
+        return refused(502, `Token exchange failed: ${err instanceof Error ? err.message : 'unknown error'}`)
+    }
+
+    return { ok: true }
 }
 
 /**
