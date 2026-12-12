@@ -21,6 +21,8 @@ export const erpnextManifest = definePluginManifest({
                 'The package no longer exports its functions. Other plugins and the platform ask for them as capabilities (erp.*).',
                 'The plugin keeps the address check, the credential keys and the rate limit from the platform. It has no copy of them.',
                 'Removed: the endpoints that proxied requests to ERPNext and the file upload endpoint. The platform already refused them. Refresh companies is no longer a separate action: the company list is read when you open the box.',
+                'The plugin now creates the webhooks in ERPNext (a panel on the sync rule and on the connection), receives each rule\'s webhook (/api/erpnext-rule-sync), and runs the ten-minute check (the job erpSyncCheck and the list ERPNext Sync Checks). The platform did these before.',
+                'A rule may only write where the platform allows a sync to write. The plugin checks it when the rule is saved and before it applies a delivery.',
                 'A connection check now finds the site by its slug when the row names the site by its id. Before, a failed check on such a row was not reported.',
                 'The event "ERPNext Sync Failed" is removed. The plugin never raised it.',
                 'The plugin creates its tables when installed (migration erpnext-sync:20261212_100000_create_tables). A site that has them already keeps them.',

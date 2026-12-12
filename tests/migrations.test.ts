@@ -32,17 +32,17 @@ describe('the plugin\'s migration', () => {
         }
     })
 
-    it('creates the three tables and the step\'s tables, and drops them when the plugin is removed with its data', async () => {
+    it('creates the four tables and the step\'s tables, and drops them when the plugin is removed with its data', async () => {
         run.length = 0
         await platformRun('up')
         const up = run.join('\n')
-        for (const table of ['erpnext_config', 'erpnext_sync_rules', 'erpnext_dead_letters', 'workflows_blocks_trigger_erp', 'workflows_blocks_trigger_erp_field_mapping']) {
+        for (const table of ['erpnext_config', 'erpnext_sync_rules', 'erpnext_dead_letters', 'workflows_blocks_trigger_erp', 'workflows_blocks_trigger_erp_field_mapping', 'erp_sync_checks']) {
             assert.match(up, new RegExp(`CREATE TABLE IF NOT EXISTS "${table}"`), table)
         }
         run.length = 0
         await platformRun('down')
         const down = run.join('\n')
-        for (const table of ['erpnext_config', 'erpnext_sync_rules', 'erpnext_dead_letters', 'workflows_blocks_trigger_erp']) assert.match(down, new RegExp(`"${table}"`), table)
+        for (const table of ['erpnext_config', 'erpnext_sync_rules', 'erpnext_dead_letters', 'workflows_blocks_trigger_erp', 'erp_sync_checks']) assert.match(down, new RegExp(`"${table}"`), table)
         assert.ok(run.every((statement) => /IF EXISTS|^DO \$\$/.test(statement)), 'dropping is safe to run twice')
     })
 })

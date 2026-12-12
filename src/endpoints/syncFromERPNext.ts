@@ -6,6 +6,8 @@ import { verifyERPNextWebhookSignature } from '../utils/webhookSignature'
 import { findRulesForDoctype, upsertErpRecord, deleteErpRecord, resolveSiteId } from '../sync/runSyncRule'
 import { getCredentials } from '../connection'
 import { validateErpUrl } from '../utils/network'
+import { checkRateLimit, getClientIp } from '../utils/rateLimit'
+import { syncMappingProblem, syncTargetProblem } from '../sync/target'
 
 /**
  * POST /api/erpnext-sync?site=<slug>
@@ -29,6 +31,8 @@ import { validateErpUrl } from '../utils/network'
 
 /** The most an inbound delivery may weigh. */
 const MAX_DELIVERY_BYTES = 1024 * 1024
+/** Deliveries one address may make per minute for one site, counted before any database work: the endpoint is public until the signature is checked. */
+const DELIVERIES_PER_MINUTE = 120
 
 /** The body as text, or null as soon as it passes `max` bytes (the rest is not read). */
 async function readBounded(body: ReadableStream | null, max: number): Promise<string | null> {
@@ -66,10 +70,16 @@ export function createSyncFromERPNextEndpoint(host?: { emitSystemEvent?: EmitSys
         }
 
         try {
-            // ── 1. Read raw body (needed for signature verification) ────
-            // Bounded while it is read: nothing is trusted yet (the signature is checked below), and a delivery is a few kilobytes.
+            // ── 1. Size and flood checks, before any body is read or any row is looked up ──
+            const url = new URL(req.url || '', 'http://localhost')
+            const siteSlug = url.searchParams.get('site')
             const declared = Number(req.headers.get('content-length'))
             if (Number.isFinite(declared) && declared > MAX_DELIVERY_BYTES) return Response.json({ error: 'Request body too large' }, { status: 413 })
+            const throttle = await checkRateLimit(`erpnext-sync:${getClientIp(req)}:${(siteSlug ?? '').slice(0, 80)}`, DELIVERIES_PER_MINUTE, 60_000)
+            if (!throttle.allowed) return Response.json({ error: 'Too many requests' }, { status: 429, headers: { 'Retry-After': String(Math.ceil(throttle.retryAfterMs / 1000)) } })
+
+            // Read raw body (needed for signature verification), bounded while it is read: nothing is trusted yet (the signature is checked below), and a delivery
+            // is a few kilobytes.
             const rawBody = typeof req.body === 'string' ? req.body : await readBounded(req.body as ReadableStream | null, MAX_DELIVERY_BYTES)
             if (rawBody === null) return Response.json({ error: 'Request body too large' }, { status: 413 })
 
@@ -78,8 +88,6 @@ export function createSyncFromERPNextEndpoint(host?: { emitSystemEvent?: EmitSys
             const signature = req.headers.get('x-erpnext-signature') || (frappe ? Buffer.from(frappe, 'base64').toString('hex') : '')
 
             // ── 2. Identify the site from ?site=<slug> ─────────────────
-            const url = new URL(req.url || '', 'http://localhost')
-            const siteSlug = url.searchParams.get('site')
             if (!siteSlug) {
                 return Response.json({ error: 'Missing ?site= query parameter' }, { status: 400 })
             }
@@ -122,6 +130,18 @@ export function createSyncFromERPNextEndpoint(host?: { emitSystemEvent?: EmitSys
             if (!signature || !verifyERPNextWebhookSignature(rawBody, signature, webhookSecret)) {
                 log('warn', 'Webhook signature verification failed', { siteSlug })
                 return Response.json({ error: 'Invalid signature' }, { status: 401 })
+            }
+
+            // ── 4b. Refuse to write for a site that holds a rule aimed where a rule may not write (one made before the checks existed, or by hand) ──
+            const held = await req.payload
+                .find({ collection: 'erpnext-sync-rules' as unknown as CollectionSlug, where: { and: [{ site: { equals: siteId } }, { isActive: { equals: true } }] } as never, limit: 100, depth: 0, overrideAccess: true })
+                .catch(() => ({ docs: [] }))
+            for (const rule of held.docs as unknown as Array<{ id: number | string; targetCollection?: string; field_mappings?: unknown }>) {
+                const problem = syncTargetProblem(req.payload, rule.targetCollection) ?? syncMappingProblem(req.payload, rule.targetCollection, rule.field_mappings)
+                if (problem) {
+                    log('error', `Refused: rule ${rule.id} is not allowed (${problem})`, { siteSlug })
+                    return Response.json({ error: 'This site has a sync rule that is not allowed. The platform owner has been told.' }, { status: 403 })
+                }
             }
 
             // ── 5. Parse payload ───────────────────────────────────────

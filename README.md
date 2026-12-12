@@ -232,6 +232,16 @@ When a delivery names a Lead, the plugin reads the Lead from ERPNext and raises 
 
 ---
 
+## Webhooks and the ten-minute check
+
+A change in ERPNext reaches the site in two ways. The check is the one that cannot be missed. The webhooks are the quick one.
+
+**Webhooks.** The panel in the right-hand column of a sync rule and of the connection creates the webhooks in ERPNext. Each rule has its own: one for a save, one for a delete (none when the rule only updates), and for a submittable DocType one for a cancel and one for a change after submit. The rule's filters become the webhook's condition. A rule with a filter that ERPNext cannot apply gets no webhook, and the webhooks made for it earlier are switched off. The panel shows, from ERPNext itself, which webhooks exist. The plugin makes the secret that signs them, keeps it on the connection, and never shows it.
+
+Each webhook posts to `/api/erpnext-rule-sync?site=<slug>&rule=<id>`. The delivery is applied to that rule only. A rule that only updates (a shop's orders, the platform's customers) finds the record by the rule's key, moves its status through the rule's status mappings, and creates nothing. An older delivery never overwrites a newer one: the row is locked while the delivery is compared with the newest one applied.
+
+**The check.** Every ten minutes the job `erpSyncCheck` pulls what changed in ERPNext since the last clean check, for each active rule. The first pull of a rule that would cover more than 20 records is held until someone runs the rule's backfill. The job also counts the orders that did not reach ERPNext in 15 minutes (it asks the shop, when one is installed). The results are in the list ERPNext Sync Checks, one row for each rule and one for orders.
+
 ## Dead letters
 
 A forward to ERPNext that failed for good is kept in `erpnext-dead-letters`. It holds the site, the address, the DocType, the request, the error and its kind, the HTTP status, and the number of retries.
@@ -245,10 +255,11 @@ An admin tries the letters again with `POST /api/retry-dead-letters`. A site's a
 | Method | Path | Meaning |
 |--------|------|---------|
 | `POST` | `/api/erpnext-sync?site=<slug>` | The webhook from ERPNext. It checks `X-Frappe-Webhook-Signature` (base64) or `X-ERPNext-Signature` (hex). Then it applies each active sync rule for the DocType. |
+| `POST` | `/api/erpnext-rule-sync?site=<slug>&rule=<id>` | The webhook of one sync rule. Same signature checks. It applies the delivery to that rule only. |
 | `POST` | `/api/retry-dead-letters` | Tries the dead letters again. Admins only. |
 | `POST` | `/api/erpnext/link-customer/:id` | Internal. It asks the shop to save the ERPNext Customer id on a customer. It answers 404 when no shop is installed. |
 
-The lists, the Connect panel and the Connect button are actions of the plugin. The platform draws them and checks the role and the site before each call.
+The lists, the Connect panel, the webhook panel and their buttons are actions of the plugin. The platform draws them and checks the role and the site before each call.
 
 ---
 

@@ -1,4 +1,4 @@
-import { syncTargetProblem } from './target'
+import { syncMappingProblem, syncTargetProblem } from './target'
 import type { CollectionSlug, Payload, PayloadRequest, Where } from 'payload'
 import type { ERPNextCredentials, LogFn } from '../types'
 import { authHeaders } from '../connection'
@@ -396,7 +396,7 @@ export async function upsertErpRecord(
     creds?: ERPNextCredentials,
     log?: LogFn,
 ): Promise<{ action: 'created' | 'updated' | 'skipped'; id?: string | number; key?: unknown }> {
-    const refused = syncTargetProblem(req.payload, rule.targetCollection)
+    const refused = syncTargetProblem(req.payload, rule.targetCollection) ?? syncMappingProblem(req.payload, rule.targetCollection, rule.field_mappings)
     if (refused) {
         log?.('error', `Not writing: ${refused}`, { doctype: rule.doctype })
         return { action: 'skipped' }

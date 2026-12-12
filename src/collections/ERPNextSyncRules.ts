@@ -1,9 +1,10 @@
-import type { CollectionConfig, CollectionAfterChangeHook, CollectionSlug } from 'payload'
-import { access } from 'opscms-sdk'
+import type { CollectionBeforeValidateHook, CollectionConfig, CollectionAfterChangeHook, CollectionSlug } from 'payload'
+import { access, hostErrors } from 'opscms-sdk'
 import { organizationField, siteField } from '../access'
 import { getCredentials } from '../connection'
 import { validateErpUrl } from '../utils/network'
 import { backfillSyncRule, type ERPNextSyncRule } from '../sync/runSyncRule'
+import { syncMappingProblem, syncTargetProblem } from '../sync/target'
 
 const SYNC_RULES_SLUG = 'erpnext-sync-rules' as unknown as CollectionSlug
 
@@ -34,6 +35,22 @@ function findTopLevelField(fields: unknown[] | undefined, name: string): string 
         }
     }
     return undefined
+}
+
+/**
+ * beforeValidate: a rule may only write where the platform allows a sync to write (`syncTargetProblem`, `syncMappingProblem`: the ordinary content collections of
+ * a site, and only fields with no write rule of their own). The rule is judged as it will be saved, so a change to one field is judged with the others as they are.
+ */
+const syncTargetHook: CollectionBeforeValidateHook = async ({ data, originalDoc, req }) => {
+    const merged = { ...(originalDoc as Record<string, unknown> | undefined), ...(data as Record<string, unknown> | undefined) }
+    // An empty target is the required field's to refuse, with its own words.
+    if (typeof merged.targetCollection === 'string' && merged.targetCollection.trim()) {
+        const target = syncTargetProblem(req.payload, merged.targetCollection)
+        if (target) throw hostErrors().validation([{ message: target, path: 'targetCollection' }])
+    }
+    const mapping = syncMappingProblem(req.payload, merged.targetCollection, merged.field_mappings)
+    if (mapping) throw hostErrors().validation([{ message: mapping, path: 'field_mappings' }])
+    return data
 }
 
 /**
@@ -112,6 +129,7 @@ export const ERPNextSyncRules: CollectionConfig = {
         delete: access.siteScopedDelete(),
     },
     hooks: {
+        beforeValidate: [syncTargetHook],
         afterChange: [backfillOnSaveHook],
     },
     fields: [

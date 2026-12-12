@@ -1,5 +1,5 @@
 import type { CapabilityService } from 'opscms-sdk'
-import type { PayloadRequest } from 'payload'
+import type { Payload, PayloadRequest } from 'payload'
 
 /**
  * What the plugin asks of the shop, when one is installed. The shapes are written here, so that this plugin builds without the shop: the shop offers
@@ -8,6 +8,8 @@ import type { PayloadRequest } from 'payload'
 export interface ShopCapabilities {
     /** Saves the ERPNext Customer id on the customer. */
     'commerce.linkErpCustomer': (req: PayloadRequest, customerId: number | string, erpnextCustomer: string) => Promise<void>
+    /** How many orders older than `before` (a time) were meant to reach ERPNext and have not. */
+    'commerce.staleErpOrders': (payload: Payload, siteId: number | string, before: string) => Promise<number>
 }
 
 let service: CapabilityService | null = null

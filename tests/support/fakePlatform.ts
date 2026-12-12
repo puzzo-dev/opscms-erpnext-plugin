@@ -19,12 +19,26 @@ export const raised: Array<{ event: string; data: unknown }> = []
 /** What the plugin asked the platform to refuse as an address, so a test can see the question. */
 export const addressesAsked: string[] = []
 
+/** Collections whose plugin says a sync only updates them. A test adds one. */
+export const updatesOnlyCollections = new Set<string>()
+
+const hasSiteField = (fields: unknown): boolean => {
+    if (!Array.isArray(fields)) return false
+    return (fields as Array<Record<string, unknown>>).some(
+        (field) => (field?.type === 'relationship' && field.name === 'site') || hasSiteField(field?.fields) || (Array.isArray(field?.tabs) && (field.tabs as Array<{ fields?: unknown }>).some((tab) => hasSiteField(tab.fields))),
+    )
+}
+
+/** The claims held now (in memory). */
+const held = new Set<string>()
 const windows = new Map<string, { count: number; resetAt: number }>()
 export const resetFakePlatform = (): void => {
     windows.clear()
+    held.clear()
     raised.length = 0
     addressesAsked.length = 0
     systemEvents.removeAllListeners()
+    updatesOnlyCollections.clear()
 }
 
 const limit = (key: string, max: number, windowMs: number): { allowed: true } | { allowed: false; retryAfterMs: number } => {
@@ -77,6 +91,36 @@ const services = {
         pinOrganization: async (_req, submitted) => submitted,
         authorizeSite: async (_req, requested) => ({ ok: true, siteId: requested == null ? null : String(requested) }),
         userMayAccessSite: async () => true,
+    },
+    // The platform's own policy is tested in the platform. This one holds what the plugin's tests need: a collection must exist, belong to a site, and hold no accounts.
+    sync: {
+        targetProblem: (payload, collection) => {
+            const slug = String(collection)
+            const config = (payload.collections as unknown as Record<string, { config?: { auth?: unknown; fields?: unknown } }>)[slug]?.config
+            if (!config) return `"${slug}" is not a collection`
+            if (slug.startsWith('payload-')) return `"${slug}" is one of Payload's own collections`
+            if (config.auth) return `"${slug}" holds sign-in accounts`
+            return hasSiteField(config.fields) ? null : `"${slug}" does not belong to a site`
+        },
+        mappingProblem: (payload, collection, mappings) => {
+            const fields = ((payload.collections as unknown as Record<string, { config?: { fields?: Array<{ name?: string; access?: { update?: unknown } }> } }>)[String(collection).trim()]?.config?.fields ?? [])
+            // A field with a write rule of its own is one only the platform writes (an order's payment state, say).
+            const locked = new Set(fields.filter((field) => field.name && field.access?.update).map((field) => field.name as string))
+            for (const row of (Array.isArray(mappings) ? mappings : []) as Array<{ payload_field?: unknown }>) {
+                const name = String(row?.payload_field ?? '').split('.')[0].trim()
+                if (['id', 'site', 'organization', 'createdAt', 'updatedAt'].includes(name)) return `"${name}" says whose a document is, so a sync cannot set it.`
+                if (locked.has(name)) return `"${name}" is written only by the platform itself, so a sync cannot set it.`
+            }
+            return null
+        },
+        updatesOnly: (_payload, collection) => updatesOnlyCollections.has(collection),
+    },
+    // In memory, one process: a claim is held until it is given back, and a row lock runs the function at once with a request of its own.
+    locks: {
+        claim: async (_payload, key) => (held.has(key) ? false : (held.add(key), true)),
+        release: async (_payload, key) => void held.delete(key),
+        withLock: async (_payload, _key, fn) => fn(),
+        withRowLock: async (_payload, _table, _id, fn) => fn({ payload: _payload } as unknown as PayloadRequest),
     },
     collections: { wrap: (collections) => collections, hidden: () => false },
     errors: {

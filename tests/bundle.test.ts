@@ -33,12 +33,13 @@ describe('the ERPNext plugin as a bundle', () => {
             assert.ok(widget.widget === 'screen' ? screens.has(widget.screen) : actions.has(widget.options.action), JSON.stringify(widget))
         }
         assert.ok(screens.has('connect') && actions.has('connect'), 'the connect screen and the button it draws')
+        assert.ok(screens.has('webhooks') && actions.has('webhooks-setup') && actions.has('webhooks-refresh'), 'the webhook screen and its buttons')
     })
 
     it('gives every collection it adds its rules, and the step reaches the workflow form', async () => {
         const made = await (await bundle.plugin({ capabilities: { provide: () => {}, provideForAnySite: () => {} } } as never))({ collections: [workflows] } as never)
         const own = (made.collections ?? []).filter((collection) => collection.slug !== 'workflows')
-        assert.deepEqual(own.map((collection) => collection.slug).sort(), ['erpnext-config', 'erpnext-dead-letters', 'erpnext-sync-rules'])
+        assert.deepEqual(own.map((collection) => collection.slug).sort(), ['erp-sync-checks', 'erpnext-config', 'erpnext-dead-letters', 'erpnext-sync-rules'])
         assert.ok(own.every((collection) => collection.custom?.opscms))
         const steps = (made.collections ?? []).find((collection) => collection.slug === 'workflows')!.fields[0] as unknown as { blocks: Array<{ slug: string }> }
         assert.deepEqual(steps.blocks.map((block) => block.slug), ['trigger_erp'])

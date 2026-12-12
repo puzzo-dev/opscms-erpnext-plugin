@@ -4,6 +4,7 @@ import { erpnextPlugin } from './index'
 import { offerCapabilities } from './offered'
 import { cmsCollectionFieldOptions, cmsCollectionOptions, erpCompanyOptions, erpCustomerGroupOptions, erpDocTypeFieldOptions, erpDocTypeOptions } from './options'
 import { connectAction, connectScreen } from './screens/connect'
+import { webhooksAction, webhooksScreen } from './screens/webhooks'
 import { keepCapabilities } from './shopCapabilities'
 
 const ADMINS: Array<'super-admin' | 'admin'> = ['super-admin', 'admin']
@@ -25,9 +26,14 @@ export default bundleFromPlugin(erpnextPlugin, {
         keepCapabilities(service)
         offerCapabilities(service)
     },
-    screens: [{ id: 'connect', fn: connectScreen, roles: ADMINS }],
+    screens: [
+        { id: 'connect', fn: connectScreen, roles: ADMINS },
+        { id: 'webhooks', fn: webhooksScreen, roles: ADMINS },
+    ],
     actions: [
         { id: 'connect', fn: connectAction, roles: ADMINS, rateLimitPerMinute: 5 },
+        { id: 'webhooks-setup', fn: webhooksAction, roles: ADMINS },
+        { id: 'webhooks-refresh', fn: webhooksAction, roles: ADMINS },
         { id: 'erp-doctypes', fn: erpDocTypeOptions, roles: ADMINS },
         { id: 'erp-doctype-fields', fn: erpDocTypeFieldOptions, roles: ADMINS },
         { id: 'erp-customer-groups', fn: erpCustomerGroupOptions, roles: ADMINS },

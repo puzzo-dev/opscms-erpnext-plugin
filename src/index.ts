@@ -3,17 +3,32 @@ import type { CollectionConfig } from 'payload'
 
 import { ERPNextConfig } from './collections/ERPNextConfig'
 import { ERPNextDeadLetter } from './collections/ERPNextDeadLetter'
+import { ERPNextSyncChecks } from './collections/ERPNextSyncChecks'
 import { ERPNextSyncRules } from './collections/ERPNextSyncRules'
 import { erpnextDocs } from './docs'
 import { retryDeadLettersEndpoint } from './endpoints/retryDeadLetters'
+import { erpRuleSyncEndpoint } from './endpoints/ruleSync'
 import { linkErpnextCustomerEndpoint } from './endpoints/linkErpnextCustomer'
 import { syncFromERPNextEndpoint } from './endpoints/syncFromERPNext'
 import { erpnextEvents } from './events'
 import { connectionMonitorHook } from './hooks/connectionMonitor'
+import { erpSyncCheck } from './jobs/erpSyncCheck'
 import { erpnextManifest } from './manifest'
 import { migration } from './migrations'
 import { withErpRules } from './rules'
 import { triggerErpStep } from './steps/triggerErp'
+
+/** The webhook panel, in the right-hand column of the pages where the question comes up: a sync rule (its own DocType) and the connection (every DocType the site's rules cover). */
+const withWebhookPanel = (collection: CollectionConfig): CollectionConfig =>
+    collection.slug === 'erpnext-sync-rules' || collection.slug === 'erpnext-config'
+        ? {
+              ...collection,
+              fields: [
+                  ...(collection.fields ?? []),
+                  { name: 'erpWebhooks', type: 'ui', admin: { position: 'sidebar', custom: { widget: { widget: 'screen', screen: 'webhooks' } } } },
+              ],
+          }
+        : collection
 
 /** The connection with the monitor that reports when it stops working and when it works again. */
 const withMonitor = (collection: CollectionConfig): CollectionConfig => ({
@@ -35,8 +50,9 @@ const withMonitor = (collection: CollectionConfig): CollectionConfig => ({
  */
 export const erpnextPlugin = definePlugin({
     manifest: erpnextManifest,
-    collections: [withMonitor(ERPNextConfig), ERPNextSyncRules, ERPNextDeadLetter].map(withErpRules),
-    endpoints: [syncFromERPNextEndpoint, retryDeadLettersEndpoint, linkErpnextCustomerEndpoint],
+    collections: [withMonitor(ERPNextConfig), ERPNextSyncRules, ERPNextDeadLetter, ERPNextSyncChecks].map(withWebhookPanel).map(withErpRules),
+    endpoints: [syncFromERPNextEndpoint, erpRuleSyncEndpoint, retryDeadLettersEndpoint, linkErpnextCustomerEndpoint],
+    jobs: [erpSyncCheck],
     events: erpnextEvents,
     docs: erpnextDocs,
     workflowSteps: [triggerErpStep],

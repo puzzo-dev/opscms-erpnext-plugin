@@ -1,7 +1,7 @@
 import { sqlMigration } from 'opscms-sdk'
 
 /**
- * The plugin's tables (the connection, the sync rules with their rows, the dead letters), the table of the workflow step it adds, their enum types and their
+ * The plugin's tables (the connection, the sync rules with their rows, the dead letters, the results of the ten-minute check), the table of the workflow step it adds, their enum types and their
  * columns on the platform's shared table of locked documents. Made from the platform's own schema, so table, index and type names are exactly what the
  * configuration expects. Safe to run on a database that already has the change: the platform made these tables before the plugin was installed from npm.
  *
@@ -81,6 +81,18 @@ export const migration = sqlMigration('erpnext-sync:20261212_100000_create_table
     "CREATE INDEX IF NOT EXISTS payload_locked_documents_rels_erpnext_config_id_idx ON public.payload_locked_documents_rels USING btree (erpnext_config_id)",
     "CREATE INDEX IF NOT EXISTS payload_locked_documents_rels_erpnext_sync_rules_id_idx ON public.payload_locked_documents_rels USING btree (erpnext_sync_rules_id)",
     "CREATE INDEX IF NOT EXISTS payload_locked_documents_rels_erpnext_dead_letters_id_idx ON public.payload_locked_documents_rels USING btree (erpnext_dead_letters_id)",
+    "DO $$ BEGIN CREATE TYPE \"public\".\"enum_erp_sync_checks_state\" AS ENUM('ok', 'failed', 'skipped'); EXCEPTION WHEN duplicate_object THEN NULL; END $$",
+    "CREATE TABLE IF NOT EXISTS \"erp_sync_checks\" (\n    \"id\" serial PRIMARY KEY NOT NULL,\n    \"site_id\" integer NOT NULL,\n    \"key\" varchar NOT NULL,\n    \"label\" varchar,\n    \"state\" \"enum_erp_sync_checks_state\" DEFAULT 'ok' NOT NULL,\n    \"message\" varchar,\n    \"last_check_at\" timestamp(3) with time zone,\n    \"last_ok_at\" timestamp(3) with time zone,\n    \"cursor\" varchar,\n    \"stats\" jsonb,\n    \"updated_at\" timestamp(3) with time zone DEFAULT now() NOT NULL,\n    \"created_at\" timestamp(3) with time zone DEFAULT now() NOT NULL\n  )",
+    "ALTER TABLE \"payload_locked_documents_rels\" ADD COLUMN IF NOT EXISTS \"erp_sync_checks_id\" integer",
+    "DO $$ BEGIN ALTER TABLE \"erp_sync_checks\" ADD CONSTRAINT \"erp_sync_checks_site_id_sites_id_fk\" FOREIGN KEY (\"site_id\") REFERENCES \"public\".\"sites\"(\"id\") ON DELETE set null ON UPDATE no action; EXCEPTION WHEN duplicate_object THEN NULL; END $$",
+    "DO $$ BEGIN ALTER TABLE \"payload_locked_documents_rels\" ADD CONSTRAINT \"payload_locked_documents_rels_erp_sync_checks_fk\" FOREIGN KEY (\"erp_sync_checks_id\") REFERENCES \"public\".\"erp_sync_checks\"(\"id\") ON DELETE cascade ON UPDATE no action; EXCEPTION WHEN duplicate_object THEN NULL; END $$",
+    "CREATE INDEX IF NOT EXISTS \"erp_sync_checks_site_idx\" ON \"erp_sync_checks\" USING btree (\"site_id\")",
+    "CREATE INDEX IF NOT EXISTS \"erp_sync_checks_key_idx\" ON \"erp_sync_checks\" USING btree (\"key\")",
+    "CREATE INDEX IF NOT EXISTS \"erp_sync_checks_state_idx\" ON \"erp_sync_checks\" USING btree (\"state\")",
+    "CREATE INDEX IF NOT EXISTS \"erp_sync_checks_updated_at_idx\" ON \"erp_sync_checks\" USING btree (\"updated_at\")",
+    "CREATE INDEX IF NOT EXISTS \"erp_sync_checks_created_at_idx\" ON \"erp_sync_checks\" USING btree (\"created_at\")",
+    "CREATE UNIQUE INDEX IF NOT EXISTS \"erp_sync_checks_site_key_idx\" ON \"erp_sync_checks\" USING btree (\"site_id\", \"key\")",
+    "CREATE INDEX IF NOT EXISTS \"payload_locked_documents_rels_erp_sync_checks_id_idx\" ON \"payload_locked_documents_rels\" USING btree (\"erp_sync_checks_id\")",
   ],
   down: [
     "ALTER TABLE \"payload_locked_documents_rels\" DROP COLUMN IF EXISTS \"erpnext_config_id\"",
@@ -100,5 +112,8 @@ export const migration = sqlMigration('erpnext-sync:20261212_100000_create_table
     "DROP TYPE IF EXISTS \"public\".\"enum_erpnext_dead_letters_status\"",
     "DROP TYPE IF EXISTS \"public\".\"enum_erpnext_sync_rules_field_mappings_transform\"",
     "DROP TYPE IF EXISTS \"public\".\"enum_workflows_blocks_trigger_erp_action\"",
+    "ALTER TABLE \"payload_locked_documents_rels\" DROP COLUMN IF EXISTS \"erp_sync_checks_id\"",
+    "DROP TABLE IF EXISTS \"erp_sync_checks\" CASCADE",
+    "DROP TYPE IF EXISTS \"public\".\"enum_erp_sync_checks_state\"",
   ],
 })

@@ -14,6 +14,8 @@
 
 **Website refresh.** The website of a site is refreshed only when the currency of the company of the connection changes. A renewed token changes nothing the website shows.
 
+**Webhooks and the check.** Four things the platform held moved into the plugin: creating the webhooks in ERPNext (a panel on the sync rule and on the connection, in place of the platform's panel and its `/api/erpnext-webhooks/*` endpoints), the receiver of one rule's webhook (`/api/erpnext-rule-sync`), the ten-minute check (the job `erpSyncCheck` and the list ERPNext Sync Checks), and the checks that keep a rule from writing where a rule may not write (when a rule is saved, and before each delivery). The rule check, the 120 deliveries a minute for one address and one site, and the 1 MB limit now belong to `/api/erpnext-sync`. The table `erp_sync_checks` is made by the plugin's migration, and the platform's old migration left it as it was.
+
 **Add a note.** The code that adds a note to an ERPNext document moved from the platform into the plugin. It works as before.
 
 **Changes of behavior.**
@@ -23,6 +25,8 @@
 - The retry endpoint is `/api/retry-dead-letters`. A site's admin must name a site.
 - `/api/erpnext/link-customer/:id` asks the shop to save the id. It answers 404 when no shop is installed.
 - The event "ERPNext Sync Failed" is removed. The plugin never raised it.
+- The webhook panel is drawn by the platform from a screen of the plugin. It has two buttons (set up, check again) and a table, in place of the platform's own panel.
+- A site with a rule aimed where a rule may not write now gets 403 from `/api/erpnext-sync` after the signature is checked. Before, the answer came before the signature.
 - A failed connection check now reports the slug of the site when the row names the site by its id. Before, the event had no site.
 - The "Source Value" box of the workflow step uses the platform's variable picker (the field widget `workflow-variable`).
 
