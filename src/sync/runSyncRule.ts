@@ -31,6 +31,7 @@ export {
     type MappingTransform,
 } from './transforms'
 import { erpFetch } from '../utils/network'
+import { filtersSince } from './filters'
 
 /** Timeout for ancillary ERPNext API calls (status-mapped customer group promotion). */
 const CUSTOMER_PROMOTION_TIMEOUT_MS = 15000
@@ -557,6 +558,23 @@ export interface BackfillStats {
 }
 
 /**
+ * What the backfill asks ERPNext for: the mapped fields, every row (`limit_page_length=0`), and the rule's own filters. Optional owner-declared filter
+ * (e.g. [["has_variants","=",0]] to skip variant templates) accepts a JSON array, the same as text, or a plain object of field -> value.
+ */
+export function backfillQuery(rule: ERPNextSyncRule): URLSearchParams {
+    const qs = new URLSearchParams({
+        fields: JSON.stringify(erpFetchFields(rule)),
+        // limit_page_length=0 returns all rows in Frappe/ERPNext.
+        limit_page_length: '0',
+    })
+    // Read the rule's filters before sending them: a filter saved through the API comes back from the database as an object whose keys are positions
+    // ({"0": "selling", "1": "=", "2": 1}), which ERPNext answers with `KeyError: 0` (a 500), so the backfill of such a rule could never run.
+    const filters = filtersSince(rule.filters, null)
+    if (filters) qs.set('filters', typeof filters === 'string' ? filters : JSON.stringify(filters))
+    return qs
+}
+
+/**
  * Backfill: pull every existing record of the rule's DocType from ERPNext and upsert
  * them. Data often pre-exists in ERPNext long before the Payload deployment, so this
  * runs when a rule is saved (or on demand) with no ERPNext-side trigger required.
@@ -568,20 +586,7 @@ export async function backfillSyncRule(
     log?: LogFn,
 ): Promise<BackfillStats> {
     const siteId = resolveSiteId(rule.site)
-    const fields = erpFetchFields(rule)
-    // limit_page_length=0 returns all rows in Frappe/ERPNext.
-    const qs = new URLSearchParams({
-        fields: JSON.stringify(fields),
-        limit_page_length: '0',
-    })
-    // Optional owner-declared filter (e.g. [["has_variants","=",0]] to skip variant
-    // templates). Accepts a JSON array or a pre-stringified filter.
-    if (rule.filters !== undefined && rule.filters !== null && rule.filters !== '') {
-        const filterStr = typeof rule.filters === 'string' ? rule.filters : JSON.stringify(rule.filters)
-        if (filterStr && filterStr !== '[]' && filterStr !== '{}') {
-            qs.set('filters', filterStr)
-        }
-    }
+    const qs = backfillQuery(rule)
     const url = `${creds.url}/api/resource/${encodeURIComponent(rule.doctype)}?${qs}`
 
     const res = await erpFetch(url, {
