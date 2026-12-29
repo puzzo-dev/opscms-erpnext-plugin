@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.0.1
+
+**Fixed.** A filter saved on a sync rule is read the same way in a backfill and in the ten-minute check. Before, saving a rule with "Backfill on save" could stop with a 500 answer from ERPNext, and the rule stayed held. No setting, table or screen changed.
+
 ## 3.0.0
 
 **Installed from npm.** The plugin is installed from the Plugins page. It is no longer part of the platform, so an update needs no deploy. It needs a platform that installs plugin bundles (opscms-sdk 0.2.0).

@@ -1,6 +1,6 @@
 {
   "name": "opscms-erpnext-plugin",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Opscloud Sync for an OpsCMS platform: a site's connection to its ERPNext, inbound sync rules, dead letters, and a workflow step that reads and writes ERPNext.",
   "exports": {
     "./capabilities": {
