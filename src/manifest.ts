@@ -13,6 +13,11 @@ export const erpnextManifest = definePluginManifest({
     legacyKeys: ['opscms-erpnext-plugin'],
     releases: [
         {
+            version: '3.0.1',
+            date: '2026-12-29',
+            notes: ['A filter saved on a sync rule is read the same way in a backfill and in the ten-minute check. Before, saving a rule with "Backfill on save" could stop with a 500 answer from ERPNext, and the rule stayed held.'],
+        },
+        {
             version: '3.0.0',
             date: '2026-12-12',
             notes: [
